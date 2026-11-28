@@ -1,4 +1,5 @@
 import cookie from '@pkgs/js-cookie'
+import { getWbiSignedQuery } from '@pkgs/danmakuGetter/apiDanmaku/bilibili/wbi'
 import API_bilibili from '@root/api/bilibili'
 import BarrageClient from '@root/core/danmaku/BarrageClient'
 import {
@@ -8,9 +9,7 @@ import {
 } from '@root/inject/contentSender'
 import { tryCatch } from '@root/utils'
 import AsyncLock from '@root/utils/AsyncLock'
-import { t } from '@root/utils/i18n'
 import { LiveWS, LiveTCP, KeepLiveWS, KeepLiveTCP } from 'bilibili-live-ws'
-import toast from 'react-hot-toast'
 
 export const proto = {
   nested: {
@@ -27,8 +26,31 @@ const getRoomid = async (short: number) => {
   return room_id
 }
 
+// 页面自己请求 getDanmuInfo 时会被 fetchHacker 抓进 window.__danmuInfo；
+// 但页面没发这个请求（或 hook 失效）时这里就是 undefined，以前会直接解构报错。
+// 兜底：自己带 WBI 签名请求一次，避免直播弹幕整体挂掉。
+const fetchDanmuInfo = async (roomid: number) => {
+  const query = await getWbiSignedQuery({
+    id: roomid,
+    type: 0,
+    web_location: '444.8',
+  })
+  return fetch(
+    `https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo?${query}`,
+    { credentials: 'include' },
+  ).then((w) => w.json())
+}
+
 export const getConf = async (roomid: number) => {
-  const raw = await runCodeInTopWindow(() => window.__danmuInfo)
+  const [err, conf] = await tryCatch(() =>
+    runCodeInTopWindow(() => window.__danmuInfo),
+  )
+  let raw = err || !conf?.data?.token ? await fetchDanmuInfo(roomid) : conf
+  if (raw.code !== 0 || !raw?.data?.token) {
+    throw new Error(
+      `getDanmuInfo failed (${raw.code}): ${raw.message ?? 'no token'}`,
+    )
+  }
   const {
     data: {
       token: key,
@@ -41,11 +63,10 @@ export const getConf = async (roomid: number) => {
 
 export default class BilibiliLiveBarrageClient extends BarrageClient {
   ws?: LiveWS
+  readonly ready: Promise<[undefined, void] | [Error, undefined]>
   constructor(public id: number) {
     super()
-    tryCatch(() => this.init(id)).then(([err]) => {
-      if (err) toast.error(t('error.danmakuLoad'))
-    })
+    this.ready = tryCatch(() => this.init(id))
   }
 
   async init(id: number) {

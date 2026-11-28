@@ -4,7 +4,7 @@ import fs from 'fs-extra'
 import esbuildMetaUrl from '@chialab/esbuild-plugin-meta-url'
 import { manifest } from '../src/manifest'
 import packageJson from '../package.json'
-import { getChangeLog, getDefinesConfig, pr } from './utils.mjs'
+import { escapeDefineString, getChangeLog, getDefinesConfig, pr } from './utils.mjs'
 import { inlineImport } from './plugin/inlineImport'
 import { isDev, isTest } from './shared'
 
@@ -82,10 +82,38 @@ export const shareConfig = {
         resources: ['assets/icon.png'],
         matches: ['<all_urls>'],
       },
+      ...(manifest.web_accessible_resources ?? []),
     ]
 
     if (isDev) {
-      manifest.permissions?.push('scripting')
+      manifest.permissions?.push('scripting', 'declarativeNetRequest')
+      // YouTube's CSP blocks the Vite dev server. Dev builds only.
+      const rulesFile = 'dev-strip-csp.json'
+      fs.writeJSONSync(pr(outDir, rulesFile), [
+        {
+          id: 1,
+          priority: 1,
+          action: {
+            type: 'modifyHeaders',
+            responseHeaders: [
+              { header: 'content-security-policy', operation: 'remove' },
+              {
+                header: 'content-security-policy-report-only',
+                operation: 'remove',
+              },
+            ],
+          },
+          condition: {
+            urlFilter: '*',
+            resourceTypes: ['main_frame', 'sub_frame'],
+          },
+        },
+      ])
+      manifest.declarative_net_request = {
+        rule_resources: [
+          { id: 'dev_strip_csp', enabled: true, path: rulesFile },
+        ],
+      }
     }
     fs.writeJSONSync(pr(outDir, './manifest.json'), manifest, { spaces: 2 })
 
@@ -103,8 +131,8 @@ export const shareConfig = {
       ? `"${process.env.NODE_ENV}"`
       : '"development"',
     ...getDefinesConfig(envFileName, {
-      upgrade_en: getChangeLog(version)?.replaceAll('\n', '\\n'),
-      upgrade_zh: getChangeLog(version, 'zh')?.replaceAll('\n', '\\n'),
+      upgrade_en: escapeDefineString(getChangeLog(version) ?? ''),
+      upgrade_zh: escapeDefineString(getChangeLog(version, 'zh') ?? ''),
       version,
     }),
   },

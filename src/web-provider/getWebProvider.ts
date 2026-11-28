@@ -7,9 +7,11 @@ import DdrkProvider from './ddrk'
 import DouyinProvider from './douyin'
 import DonghuafengProvider from './donghuafeng'
 import DouyuLiveProvider from './douyu'
+import DouyuVideoProvider from './douyuVideo'
 import TwitchProvider from './twitch'
 import YoutubeProvider from './youtube'
 import HuyaProvider from './huya'
+import KickProvider from './kick'
 import NetflixProvider from './netflix'
 
 export default function getWebProvider(): WebProvider {
@@ -22,6 +24,8 @@ export default function getWebProvider(): WebProvider {
       return new BilibiliVideoProvider()
     case 'douyu':
       return new DouyuLiveProvider()
+    case 'douyu-video':
+      return new DouyuVideoProvider()
     case 'ddrk':
       return new DdrkProvider()
     case 'douyin':
@@ -30,6 +34,8 @@ export default function getWebProvider(): WebProvider {
       return new DonghuafengProvider()
     case 'twitch':
       return new TwitchProvider()
+    case 'kick':
+      return new KickProvider()
     case 'youtube':
       return new YoutubeProvider()
     case 'huya':

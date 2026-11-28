@@ -1,5 +1,6 @@
 import { sendMessage } from '@root/inject/contentSender'
 import { dq1 } from '@root/utils'
+import { dq1Parent, isInstanceofHtmlElement } from '@root/utils/dom'
 import DanmakuSender, {
   Props as DanmakuSenderProps,
 } from '../danmaku/DanmakuSender'
@@ -105,47 +106,84 @@ export default abstract class HtmlDanmakuProvider extends WebProvider {
   }
 
   htmlDanmakuObserver?: MutationObserver
+  /** One observer per ancestor. Removal of any ancestor detaches the container. */
+  private containerAliveObservers: MutationObserver[] = []
   /**监听web的弹幕，这个是下策方法 */
   startObserveHtmlDanmaku(props: {
     container: HTMLElement
     child: string
-    text: string
+    text: string | ((child: HTMLElement) => HTMLElement)
     isDanmu?: (child: HTMLElement) => boolean
+    /**
+     * Re-query the container when any ancestor is removed.
+     * childList on the direct parent does not fire if a higher node
+     * (p1 in p1 -> p2 -> p3 -> container) is the one passed to removeChild.
+     */
+    deepWatchContainer?: boolean
   }) {
-    console.log('startObserveHtmlDanmaku')
     if (!props.container) return
-    this.htmlDanmakuObserver = new MutationObserver((list) => {
-      const nodes = list.map((l) => [...l.addedNodes]).flat()
-      // console.log('nodes', list.length, nodes)
-      if (!nodes)
-        return console.warn('发生了未知的错误，找不到list[0].addedNodes', list)
+    this.stopObserveHtmlDanmaku()
+    console.log('startObserveHtmlDanmaku')
 
-      nodes.forEach((_node) => {
-        const node = _node as HTMLElement
+    const resolveNode = (node: Node) => {
+      if (!isInstanceofHtmlElement(node)) return
+      if (!node.matches(props.child)) return
+      if (!(props?.isDanmu?.(node) ?? true)) return
+      const text =
+        typeof props.text === 'function'
+          ? props.text(node)?.textContent
+          : dq1(props.text, node)?.textContent
+      if (!text) return
 
-        const isDanmuChild = node.matches(props.child)
-        if (!isDanmuChild) return
-        const isDanmu = props?.isDanmu?.(node) ?? true
-        if (!isDanmu) return
-        const text = dq1(props.text, node)?.textContent
-        // console.log('text', text)
-        if (!text) return
+      this.danmakuEngine?.addDanmakus([
+        {
+          text,
+          type: 'right',
+          color: '#fff',
+        },
+      ])
+    }
 
-        this.danmakuEngine?.addDanmakus([
-          {
-            text,
-            type: 'right',
-            color: '#fff',
-          },
-        ])
+    const observer = new MutationObserver((list) => {
+      list.forEach((record) => {
+        if (record.type === 'childList') {
+          record.addedNodes.forEach((added) => {
+            resolveNode(added)
+          })
+        }
       })
     })
-    this.htmlDanmakuObserver.observe(props.container, {
+    observer.observe(props.container, {
       childList: true,
     })
+    this.htmlDanmakuObserver = observer
+    if (props.deepWatchContainer) this.watchContainerAlive(props.container)
+  }
+
+  private watchContainerAlive(container: HTMLElement) {
+    let rebound = false
+    const onMaybeDetached = () => {
+      if (rebound || container.isConnected) return
+      const next = this.getObserveHtmlDanmakuConfig()
+      if (!next?.container) return
+      rebound = true
+      this.stopObserveHtmlDanmaku()
+      this.startObserveHtmlDanmaku(next)
+    }
+
+    let node = container.parentElement
+    while (node) {
+      const observer = new MutationObserver(onMaybeDetached)
+      observer.observe(node, { childList: true })
+      this.containerAliveObservers.push(observer)
+      node = node.parentElement
+    }
   }
 
   stopObserveHtmlDanmaku() {
     this.htmlDanmakuObserver?.disconnect?.()
+    this.htmlDanmakuObserver = undefined
+    this.containerAliveObservers.forEach((observer) => observer.disconnect())
+    this.containerAliveObservers = []
   }
 }

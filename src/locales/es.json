@@ -24,6 +24,11 @@
     "pauseInClose_live": "Cierra la transmisión en vivo y pausala",
     "pauseInClose_liveDesc": "No muy recomendado",
     "disable_scrollToChangeVolume": "Desactivar el desplazamiento para cambiar el volumen",
+    "wheelAction": "Rueda del ratón",
+    "wheelActionDesc": "Desplazar hacia arriba adelanta o sube el volumen; hacia abajo hace lo contrario. El salto no funciona en directos.",
+    "wheelAction_volume": "Ajustar volumen",
+    "wheelAction_seek": "Adelantar/retroceder 5 segundos",
+    "wheelAction_none": "Desactivado",
     "performanceInfo": "Información de rendimiento",
     "performanceUpdateFrame": "Frecuencia de actualización del panel de rendimiento",
     "performanceUpdateFrameDesc": "Cuántas veces se actualiza el panel de rendimiento cada vez que se activa una solicitud",
@@ -116,6 +121,7 @@
     "movePIPInOpen_offsetY": "Posición de compensación y",
     "injectPIPFn": "Inyectar la función PIP del sitio web",
     "injectPIPFnDesc": "Recargar la página para tener efecto de efecto",
+    "mediaSessionUserAction": "Inyectar la función PIP del centro multimedia",
     "quickHide_pos": "Posición de escondite rápida",
     "showReplacerBtn": "Mostrar botón de reemplazo de video",
     "showReplacerBtnDesc": "Reemplace el reproductor de video en la página web con el reproductor de video de extensión",
@@ -128,7 +134,8 @@
     "importSettings": "Importar configuración",
     "importSuccess": "Configuración importada con éxito, la página se recargará",
     "importError": "Error al importar, formato de archivo no válido",
-    "bpSharpening": "Nitidez de vídeo"
+    "bpSharpening": "Nitidez de vídeo",
+    "showLockButton": "Mostrar botón de bloqueo"
   },
   "pos": {
     "topLeft": "Arriba a la izquierda",
@@ -205,7 +212,9 @@
     "getDanmakuFromUrl": "Desde la URL",
     "danmakuTimeOffsetTips": "Actualmente solo se admite en [HTML render danmakus]",
     "danmakuTimeOffset": "Compensación de tiempo",
-    "pressToUncappedVolume": "Presione nuevamente para desbloquear el límite de volumen"
+    "pressToUncappedVolume": "Presione nuevamente para desbloquear el límite de volumen",
+    "lock": "Bloquear",
+    "unlock": "Desbloquear"
   },
   "error": {
     "danmakuLoad": "Error de carga de Danmaku, intente reabrir jugador o iniciar sesión en el sitio web",

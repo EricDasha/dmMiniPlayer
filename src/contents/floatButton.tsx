@@ -5,19 +5,50 @@ import {
 } from '@root/utils'
 
 import FloatButton from '@root/components/FloatButton'
-import { dqParents, getTopParentsWithSameRect } from '@root/utils/dom'
+import {
+  dqParents,
+  getTopParentsWithSameRect,
+  isInstanceofHtmlElement,
+  isInstanceofShadowRoot,
+} from '@root/utils/dom'
 import { createRoot } from 'react-dom/client'
 import { getBrowserSyncStorage } from '@root/utils/storage'
 import { DRAG_POS } from '@root/shared/storeKey'
 
 const INIT_ATTR = 'rc-f-init'
+
+/** parentElement stops at a shadow root; keep walking through the host. */
+function hasFloatButtonInit(el: HTMLElement) {
+  let node: Node | null = el
+  while (node) {
+    if (
+      isInstanceofHtmlElement(node) &&
+      node.getAttribute(INIT_ATTR) === 'true'
+    ) {
+      return true
+    }
+
+    if (node.parentElement) {
+      node = node.parentElement
+      continue
+    }
+
+    const root = node.getRootNode()
+    node = isInstanceofShadowRoot(root) ? root.host : null
+  }
+  return false
+}
+
 async function initVideoFloatBtn(
   container: HTMLElement,
   vel: HTMLVideoElement,
   fixedPos?: boolean,
 ) {
   if (container == vel) container = container.parentElement!
-  if (container.getAttribute(INIT_ATTR) === 'true') return
+  // Replace mode moves the page video into the player shadow root.
+  // composedPath() can see that video, but the original container mark
+  // stays outside the shadow root.
+  if (hasFloatButtonInit(container) || hasFloatButtonInit(vel)) return
   // 这里有时候docPIP莫名其妙的会被附加floatBtn，然而docPIP并不会加载这个脚本，很奇怪
   if (container.ownerDocument != document) return
 
@@ -56,7 +87,10 @@ async function initVideoFloatBtn(
 }
 
 const handleMousemove = throttle((e: MouseEvent) => {
-  const _target = e.target as HTMLElement
+  // 斗鱼回放等播放器把 video 放在 shadow DOM 里，e.target 会被重定向到宿主元素，
+  // 用 composedPath()[0] 拿到 shadow 内部真实的目标元素
+  const _target = ((e.composedPath?.()[0] as HTMLElement) ??
+    e.target) as HTMLElement
   // twitch有一个很奇怪的coverEl，mousemove时target是coverEl，导致永远query不到videoEl
   // document
   //    └─同大小的top container

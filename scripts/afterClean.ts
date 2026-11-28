@@ -12,5 +12,6 @@ manifest.web_accessible_resources = [
     resources: ['assets/icon.png'],
     matches: ['<all_urls>'],
   },
+  ...(manifest.web_accessible_resources ?? []),
 ]
 fs.writeJSONSync(pr(outDir, './manifest.json'), manifest, { spaces: 2 })

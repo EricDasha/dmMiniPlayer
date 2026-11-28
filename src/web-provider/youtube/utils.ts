@@ -2,15 +2,26 @@ import type {
   SubtitleItem,
   SubtitleRow,
 } from '@root/core/SubtitleManager/types'
-import { dq, wait } from '@root/utils'
+import { dq, onceCall } from '@root/utils'
 
-const YOUTUBE_PLAYER_CLIENT_VERSION = '2.20250626.01.00'
-
-function getCurrentVideoId(url = location.href) {
-  return new URL(url).searchParams.get('v')
+type YtPlayer = HTMLElement & {
+  getVideoData?: () => { video_id?: string }
 }
 
-export async function getVideoInfo(url = location.href) {
+/** location.href is still the previous watch page when videoSrcChanged fires. */
+export function getPlayingVideoId(video?: HTMLVideoElement | null) {
+  const player = (video?.closest('#movie_player') ??
+    document.querySelector('#movie_player')) as YtPlayer | null
+  return (
+    player?.getVideoData?.()?.video_id ||
+    new URLSearchParams(location.search).get('v') ||
+    ''
+  )
+}
+
+export async function getVideoInfo(video?: HTMLVideoElement | null) {
+  const id = getPlayingVideoId(video)
+  const url = id ? `${location.origin}/watch?v=${id}` : location.href
   const htmlText = await fetch(url).then((res) => res.text())
 
   try {
@@ -25,9 +36,12 @@ export async function getVideoInfo(url = location.href) {
 }
 
 export async function getSubtitles(
-  url = location.href,
+  video?: HTMLVideoElement | null,
 ): Promise<SubtitleItem[]> {
-  const subtitles = await getVideoCaptionTracks(url)
+  const id = getPlayingVideoId(video)
+  if (!id) return []
+
+  const subtitles = await getVideoSubtitlesInfo(id)
 
   console.log('subtitles', subtitles)
   return subtitles.map((s: any) => ({
@@ -36,22 +50,10 @@ export async function getSubtitles(
   }))
 }
 
-export async function getVideoCaptionTracks(url = location.href) {
-  const id = getCurrentVideoId(url)
-  if (!id) return []
-
-  for (let i = 0; i < 6; i++) {
-    const captionTracks = await getVideoSubtitlesInfo(id)
-    if (captionTracks.length) return captionTracks
-    await wait(500 + i * 250)
-  }
-
-  return []
-}
-
-async function getVideoSubtitlesInfo(id: string | number) {
+const getVideoSubtitlesInfo = onceCall(async (id: string | number) => {
+  // 这里1秒内重复请求会出现数据不对的情况，也不知道怎么触发了重复请求，就不管了
   const videoInfo = await fetch('/youtubei/v1/player', {
-    method: 'POST',
+    method: 'post',
     headers: {
       'Content-Type': 'application/json',
     },
@@ -60,17 +62,15 @@ async function getVideoSubtitlesInfo(id: string | number) {
       context: {
         client: {
           clientName: 'WEB',
-          clientVersion: YOUTUBE_PLAYER_CLIENT_VERSION,
+          clientVersion: '2.20250626.01.00',
         },
       },
     }),
     credentials: 'include',
   }).then((res) => res.json())
 
-  return (
-    videoInfo?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? []
-  )
-}
+  return videoInfo.captions.playerCaptionsTracklistRenderer.captionTracks
+})
 
 export async function getSubtitle(subtitleUrl: string): Promise<SubtitleRow[]> {
   const xmlText = await fetch(subtitleUrl, {

@@ -65,6 +65,10 @@ const config_features = {
     label: t('settingPanel.bpViewportOpacity'),
     defaultValue: true,
   }),
+  lockButton_show: config({
+    label: t('settingPanel.showLockButton'),
+    defaultValue: true,
+  }),
 }
 
 export default config_features

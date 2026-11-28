@@ -2,6 +2,7 @@ import cookie from '@pkgs/js-cookie'
 import { LiveWS } from 'bilibili-live-ws'
 import { getAnyObjToString } from '@root/utils'
 import { DanmakuGetter } from '../..'
+import { getWbiSignedQuery } from './wbi'
 
 async function getSelfMid() {
   try {
@@ -26,12 +27,24 @@ const getRoomid = async (short: number) => {
 }
 
 export const getConf = async (roomid: number) => {
+  // getDanmuInfo 受 WBI 风控保护，不签名会返回 code -352，拿不到弹幕 token
+  const query = await getWbiSignedQuery({
+    id: roomid,
+    type: 0,
+    web_location: '444.8',
+  })
   const raw = await fetch(
-    `https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo?id=${roomid}&type=0`,
+    `https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo?${query}`,
     {
       credentials: 'include',
     },
   ).then((w) => w.json())
+
+  if (raw.code !== 0) {
+    throw new Error(
+      `Bilibili live danmaku info failed (${raw.code}): ${raw.message ?? ''}`,
+    )
+  }
   const {
     data: {
       token: key,

@@ -62,6 +62,11 @@
     "pauseInClose_live": "Pause when closing live",
     "pauseInClose_liveDesc": "Not recommended",
     "disable_scrollToChangeVolume": "Disable scroll to change volume",
+    "wheelAction": "Mouse wheel",
+    "wheelActionDesc": "Scroll up seeks forward or raises volume, scroll down does the opposite. Seeking does not apply to live streams.",
+    "wheelAction_volume": "Adjust volume",
+    "wheelAction_seek": "Seek forward/back 5 seconds",
+    "wheelAction_none": "Disabled",
     "performanceInfo": "Performance info",
     "performanceUpdateFrame": "Performance info update frequency",
     "performanceUpdateFrameDesc": "Update info when trigger request in {val} times",
@@ -99,6 +104,12 @@
     "biliVideoPakkuFilter": "Bilibili danmaku filter by pakku.js",
     "biliVideoPakkuFilterDesc": "Available in bilibili-evaolved open. Only filter & lower danmakus, no special feats",
     "specialWebsites": "Special websites",
+    "biliVideoDanmakuMode": "Bilibili video danmaku source",
+    "biliVideoDanmakuModeDesc": "API by default. The danmaku error toast can switch to HTML observe, which reads danmaku currently shown on the page",
+    "biliLiveDanmakuMode": "Bilibili live danmaku source",
+    "biliLiveDanmakuModeDesc": "API by default. The danmaku error toast can switch to HTML observe, which reads the live chat",
+    "biliDanmakuMode_api": "API",
+    "biliDanmakuMode_html": "HTML observe",
     "biliVideoDansFromBiliEvaolved": "Bilibili get danmakus by bilibili-evaolved",
     "biliVideoDansFromBiliEvaolvedDesc": "This pattern has a problem and cannot download the complete danmakus.",
     "youtube_mergeSubtitleAtSimilarTimes": "Merge youtube subtitles at similar times",
@@ -154,6 +165,7 @@
     "movePIPInOpen_offsetY": "Position offset Y",
     "injectPIPFn": "Inject website PIP function",
     "injectPIPFnDesc": "Reload the page to take effect settings",
+    "mediaSessionUserAction": "Inject Media Center PIP function",
     "quickHide_pos": "Quick hide position",
     "showReplacerBtn": "Show replace video button",
     "showReplacerBtnDesc": "Replace the video player in the web page with the extension video player",
@@ -179,7 +191,8 @@
     "bpMousePassthrough": "Mouse passthrough",
     "bpViewportOpacity": "Window opacity",
     "bpLockRatio16by9": "Lock 16:9",
-    "bpAutoDock": "Hover to hide"
+    "bpAutoDock": "Hover to hide",
+    "showLockButton": "Show lock button"
   },
   "pos": {
     "topLeft": "Top left",
@@ -256,10 +269,15 @@
     "getDanmakuFromUrl": "From url",
     "danmakuTimeOffsetTips": "Currently only support in [HTML render danmakus]",
     "danmakuTimeOffset": "Time offset",
-    "pressToUncappedVolume": "Press again to uncapped volume cap"
+    "pressToUncappedVolume": "Press again to uncapped volume cap",
+    "danmakuModeApi": "Switched to API mode",
+    "danmakuModeHtml": "Switched to HTML observe",
+    "lock": "Lock",
+    "unlock": "Unlock"
   },
   "error": {
     "danmakuLoad": "Danmaku load error, please try reopen player or login website",
+    "switchHtmlDanmaku": "Switch to HTML observe",
     "subtitleLoad": "Subtitle load error, please try reopen player or login website",
     "translateFail": "Translate fail"
   },

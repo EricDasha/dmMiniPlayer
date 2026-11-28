@@ -286,7 +286,8 @@ export default class DocPIPWebProvider extends WebProvider {
     // 这里await会莫名其妙使webVideo被暂停
     sendMessage(WebextEvent.afterStartPIP, {
       width: pipWindow.innerWidth,
-    }).then(() => {
+    }).then(async () => {
+      await wait(50)
       switch (configStore.movePIPInOpen) {
         case MovePIPAfterOpenType.lastPos: {
           const [borX, borY] = getDocPIPBorderSize(pipWindow)
@@ -304,13 +305,15 @@ export default class DocPIPWebProvider extends WebProvider {
           }
 
           // ! 已经确定是chrome的bug，网页里第二次打开不会按照width和height来设置窗口大小，需要自己调整
-          sendMessage(WebextEvent.updateDocPIPRect, {
+          const positionData = {
             width: realWidth,
             height: realHeight,
             docPIPWidth: pipWindow.innerWidth,
             left: pipWindowConfig?.left,
             top: pipWindowConfig?.top,
-          })
+          }
+          console.log('[docPIP_WH] updateDocPIPRect positionData', positionData)
+          sendMessage(WebextEvent.updateDocPIPRect, positionData)
           break
         }
         case MovePIPAfterOpenType.custom: {
@@ -437,16 +440,17 @@ export default class DocPIPWebProvider extends WebProvider {
           pipWindow.innerWidth + configStore.saveWidthOnDocPIPCloseOffset,
           pipWindow.innerHeight + configStore.saveHeightOnDocPIPCloseOffset,
         ]
-        console.log('[docPIP_WH] save width and height', { width, height })
         const savedPosition = pipWindowControls.getSavedPosition()
-        setBrowserSyncStorage(PIP_WINDOW_CONFIG, {
+        const positionData = {
           height,
           width,
           left: savedPosition.left,
           top: savedPosition.top,
           mainDPR: window.devicePixelRatio,
           pipDPR: pipWindow.devicePixelRatio,
-        })
+        }
+        console.log('[docPIP_WH] save position data', positionData)
+        setBrowserSyncStorage(PIP_WINDOW_CONFIG, positionData)
       }
       this.setNativeMousePassthrough(pipWindow, false)
       if (configStore.mousePassthrough || configStore.autoDockPIP) {

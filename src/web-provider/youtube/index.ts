@@ -1,6 +1,6 @@
-import { dq, dq1, formatTime, throttle } from '@root/utils'
-import { HtmlDanmakuProvider, WebProvider } from '@root/core/WebProvider'
-import onRouteChange from '@root/inject/csUtils/onRouteChange'
+import { dq, dq1, throttle } from '@root/utils'
+import { HtmlDanmakuProvider } from '@root/core/WebProvider'
+import { PlayerEvent } from '@root/core/event'
 import { SideSwitcher } from '@root/core/SideSwitcher'
 import { t } from '@root/utils/i18n'
 import { VideoItem } from '@root/components/VideoPlayer/Side'
@@ -19,6 +19,9 @@ export default class YoutubeProvider extends HtmlDanmakuProvider {
   private lastSubtitleVideoId: string | null | undefined
   private subtitleUpdateRetryTimer?: ReturnType<typeof setTimeout>
   private subtitleUpdateRetries = 0
+  private sideListEl?: Element
+  private sideListObserver?: MutationObserver
+
   override onInit() {
     super.onInit()
     this.isLive = isLive()
@@ -32,39 +35,36 @@ export default class YoutubeProvider extends HtmlDanmakuProvider {
 
   override async onPlayerInitd() {
     this.initSideSwitcherData()
-    let lastHref = location.href
-    const routeUnlisten = onRouteChange(() => {
-      // 路由变化不一定换视频：pathname 和 ?v= 都没变（如 &t= 时间戳参数）
-      // 就不重跑字幕抓取，否则设置菜单会被反复开合打断用户操作。
-      // 注意：SPA 切视频常复用同一个 <video> 元素，update() 里用 watchId 区分。
-      if (location.href === lastHref) return
-      lastHref = location.href
-      setTimeout(() => {
+    this.update()
+    this.watchSideList()
+
+    this.addOnUnloadFn(
+      this.on2(PlayerEvent.videoSrcChanged, () => {
         this.update()
         this.initSideSwitcherData()
-      }, 0)
-    })
-    this.addOnUnloadFn(routeUnlisten)
+        this.watchSideList()
+      }),
+    )
     this.addOnUnloadFn(() => {
+      this.sideListObserver?.disconnect()
       clearTimeout(this.subtitleUpdateRetryTimer)
     })
+  }
 
+  /** Side list DOM can show up after the video src changes. Not a history listener. */
+  private watchSideList() {
     const listDom = dq1('ytd-watch-next-secondary-results-renderer')
-    if (listDom) {
-      const initSideSwitcherData = throttle(() => {
-        this.initSideSwitcherData()
-      }, 500)
-      const ob = new MutationObserver((e) => {
-        initSideSwitcherData()
-        // 侧栏属性变化和当前视频的字幕/预览无关：禁止在这里重跑 update()
-        //（否则字幕抓取的合成点击会被高频重复触发，冲掉用户正开着的设置菜单）
-      })
-      ob.observe(listDom, { attributes: true })
-
-      this.addOnUnloadFn(() => {
-        ob.disconnect()
-      })
-    }
+    if (!listDom || listDom === this.sideListEl) return
+    this.sideListObserver?.disconnect()
+    this.sideListEl = listDom
+    const initSideSwitcherData = throttle(() => {
+      this.initSideSwitcherData()
+    }, 500)
+    const ob = new MutationObserver(() => {
+      initSideSwitcherData()
+    })
+    ob.observe(listDom, { attributes: true })
+    this.sideListObserver = ob
   }
 
   update() {

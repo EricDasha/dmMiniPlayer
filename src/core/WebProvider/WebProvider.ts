@@ -4,6 +4,7 @@ import {
   createElement,
   dispatchClick,
   dq,
+  dqShadowAll,
   getDeepPrototype,
   tryCatch,
   wait,
@@ -132,7 +133,6 @@ export default abstract class WebProvider
 
   /**打开播放器 */
   async openPlayer(props?: { videoEl?: HTMLVideoElement }) {
-    if (!navigator.userActivation.isActive) return
     this.init()
     this.webVideo = props?.videoEl ?? this.getVideoEl()
     this.injectVideoEventsListener(this.webVideo)
@@ -209,6 +209,7 @@ export default abstract class WebProvider
   getVideoEl(document = window.document): HTMLVideoElement {
     const videos = [
       ...dq('video', document),
+      ...dqShadowAll('video', document),
       ...dq('iframe', document)
         .map((iframe) => {
           try {
