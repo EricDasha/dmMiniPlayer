@@ -246,7 +246,9 @@ export default class DocPIPWebProvider extends WebProvider {
         height,
       })
     } catch (error) {
+      // 开窗失败：恢复标题，元素还原由 WebProvider.openPlayer 的兜底负责
       this.restoreYoutubeMiniplayer()
+      document.title = title
       throw error
     }
     this.pipWindow = pipWindow

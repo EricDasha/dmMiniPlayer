@@ -171,8 +171,12 @@ function main() {
     // 避免多次open
     if (isWaiting) return
     isWaiting = true
-    await getProvider()?.openPlayer(props)
-    isWaiting = false
+    try {
+      await getProvider()?.openPlayer(props)
+    } finally {
+      // 失败也必须解锁，否则后续所有打开请求都被吞掉
+      isWaiting = false
+    }
   }
 
   const requestVideoPIP = async (strict = false) => {
@@ -243,27 +247,42 @@ function main() {
       return { state: 'error', errType: 'no-video' }
     }
 
-    // ! 自从chrome 156.0.8078.80 版本附近，出现了
-    // ! navigator.mediaSession.setActionHandler 注册 'enterpictureinpicture' 这个事件后，
-    // ! 隐藏网页 navigator.userActivation.isActive 还是false，但是hasBeenActive是true
-    // !!! 最主要的是这个特性，popup的不是同一逻辑，需要单独处理
-    const isMustUserActivation = strict
-      ? !navigator.userActivation.isActive
-      : !(
-          navigator.userActivation.hasBeenActive &&
-          !navigator.userActivation.isActive
-        )
+    // 先直接尝试开窗。以前是靠 hasBeenActive 猜“有没有用户激活”，猜错时
+    // video 元素已经被搬进播放器容器、开窗又失败，页面就只剩声音没有画面。
+    // 现在失败会先把元素还回页面（见 WebProvider.openPlayer 的兜底），再让用户点一下重试。
+    const isActivationError = (error: unknown) =>
+      /user gesture|user activation|NotAllowedError|not allowed/i.test(
+        String((error as Error)?.message ?? error),
+      )
 
-    if (isMustUserActivation) {
-      waitingPageActive().then((ok) => {
-        if (!ok) return
-        if (!navigator.userActivation.isActive) return
-        openPlayer()
+    try {
+      await openPlayer()
+      return { state: 'ok' }
+    } catch (error) {
+      diag('requestVideoPIP:open-failed', {
+        message: String((error as Error)?.message ?? error),
+        strict,
+        isActive: navigator.userActivation.isActive,
+        hasBeenActive: navigator.userActivation.hasBeenActive,
       })
-      return { state: 'error', errType: 'user-activation' }
+      if (!isActivationError(error)) {
+        return { state: 'error', errType: 'user-activation' }
+      }
     }
 
-    openPlayer()
+    if (strict) return { state: 'error', errType: 'user-activation' }
+
+    // 缺用户激活：元素已还回页面，铺提示让用户点一下再重试一次
+    void waitingPageActive().then(async (granted) => {
+      if (!granted || !navigator.userActivation.isActive) return
+      try {
+        await openPlayer()
+      } catch (error) {
+        diag('requestVideoPIP:retry-failed', {
+          message: String((error as Error)?.message ?? error),
+        })
+      }
+    })
     return { state: 'ok' }
   }
 

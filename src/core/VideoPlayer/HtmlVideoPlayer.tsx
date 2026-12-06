@@ -275,11 +275,14 @@ export class HtmlVideoPlayer extends VideoPlayerBase {
         this.webVideoEl,
       )
     }
+    // 开窗失败等异常路径不会走到 close，先把还原方法挂到实例上兜底
+    this.setPendingRestoreVideoEl(restoreWebVideoPlayerElState)
 
     this.on(PlayerEvent.close, () => {
       // ReplacerWebProvider里套的一层container root unmount好像会传染到这个组件？这里再unmount会报错
       tryCatch(() => reactRoot.unmount())
       this.playerRootEl = undefined
+      this.setPendingRestoreVideoEl(null)
       const restoreResult = restoreWebVideoPlayerElState()
       if (restoreResult === 'detached') {
         markRenderRisk('restore-detached')

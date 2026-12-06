@@ -144,6 +144,21 @@ export default class VideoPlayerBase
 
   protected onInit() {}
 
+  /** 兜底还原：开窗失败等异常路径不会触发 PlayerEvent.close，这里留一手 */
+  private pendingRestoreVideoEl: (() => RestoreVideoElResult) | null = null
+
+  protected setPendingRestoreVideoEl(fn: (() => RestoreVideoElResult) | null) {
+    this.pendingRestoreVideoEl = fn
+  }
+
+  /** 把被搬走的 video 元素还回页面；幂等，重复调用无副作用 */
+  restoreWebVideoEl(): RestoreVideoElResult | undefined {
+    const fn = this.pendingRestoreVideoEl
+    if (!fn) return
+    this.pendingRestoreVideoEl = null
+    return fn()
+  }
+
   /**return的函数运行是还原videoEl位置和状态 */
   protected initWebVideoPlayerElState(videoEl: HTMLVideoElement) {
     const originParent = videoEl.parentElement

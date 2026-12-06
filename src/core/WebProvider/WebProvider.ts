@@ -9,6 +9,7 @@ import {
   tryCatch,
   wait,
 } from '@root/utils'
+import { diag } from '@root/utils/diag'
 import { applyRenderFallback } from '@root/utils/renderFallback'
 import EventSwitcher from '@root/utils/EventSwitcher'
 import playerConfig from '@root/store/playerConfig'
@@ -159,8 +160,18 @@ export default abstract class WebProvider
       },
     )
 
-    await this.onOpenPlayer()
-    await this.onPlayerInitd()
+    try {
+      await this.onOpenPlayer()
+      await this.onPlayerInitd()
+    } catch (error) {
+      // 开窗失败时 video 元素已经被搬进播放器容器，不还回去页面就只剩音频没有画面
+      const restoreResult = this.miniPlayer.restoreWebVideoEl()
+      diag('openPlayer:failed', {
+        message: String((error as Error)?.message ?? error),
+        restoreResult,
+      })
+      throw error
+    }
 
     sendMessage('PIP-active', { name: 'PIP-active' })
 
