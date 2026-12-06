@@ -295,5 +295,6 @@
   "hover": "鼠标悬停",
   "click": "点击",
   "pageToastVideoElLost": "网页的视频元素已脱离页面，画面可能无法恢复。刷新页面即可修复。",
-  "pageToastReloadPage": "刷新页面"
+  "pageToastReloadPage": "刷新页面",
+  "pageToastRenderFallback": "本站点以前被小窗搬元素弄坏过，已自动改用双视频模式（可在设置里手动改回）"
 }

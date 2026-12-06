@@ -294,5 +294,6 @@
   "hover": "Hover",
   "click": "Click",
   "pageToastVideoElLost": "The page video was detached and may no longer play. Reload the page to recover.",
-  "pageToastReloadPage": "Reload"
+  "pageToastReloadPage": "Reload",
+  "pageToastRenderFallback": "This site broke after moving its video element. Switched to dual-video mode automatically (changeable in settings)."
 }

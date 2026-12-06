@@ -7,6 +7,10 @@ import './createElementHacker'
 import './netflix'
 // import './fetchHacker'
 
+// 内容脚本在隔离世界，页面控制台读不到它的 window；把诊断日志经 DOM 暴露出来
+;(window as any).__dmmpDump = () =>
+  document.documentElement.getAttribute('data-dmmp-log') || 'no diag data'
+
 onMessage_inject('run-code', async (data) => {
   // console.log('runFn', data)
   let fn = new Function(`return (${data.function})(...arguments)`)

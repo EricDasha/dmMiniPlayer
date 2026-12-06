@@ -135,3 +135,11 @@ export function notifyPageReloadNeeded(reason?: string) {
     onAction: () => location.reload(),
   })
 }
+
+/** 提示：本站点以前被搬元素弄坏过，本次自动改用双视频模式 */
+export function notifyRenderFallback() {
+  pageToast(t('pageToastRenderFallback'), {
+    id: 'dmmp-render-fallback',
+    duration: 8000,
+  })
+}

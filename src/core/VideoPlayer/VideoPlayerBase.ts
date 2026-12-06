@@ -4,6 +4,7 @@ import configStore from '@root/store/config'
 import playerConfig from '@root/store/playerConfig'
 import { DocPIPRenderType } from '@root/types/config'
 import { attachVideoDiagnostics, describeEl, diag } from '@root/utils/diag'
+import { applyRenderFallback } from '@root/utils/renderFallback'
 import { SideSwitcher } from '../SideSwitcher'
 import SubtitleManager from '../SubtitleManager'
 import { DanmakuEngine } from '../danmaku/DanmakuEngine'
@@ -99,8 +100,9 @@ export default class VideoPlayerBase
 
     await this.onInit()
 
-    const renderMode =
-      playerConfig.forceDocPIPRenderType || configStore.docPIP_renderType
+    const renderMode = applyRenderFallback(
+      playerConfig.forceDocPIPRenderType || configStore.docPIP_renderType,
+    )
     const supportOnVideoChange = supportOnVideoChangeTypes.includes(renderMode)
 
     if (supportOnVideoChange) {

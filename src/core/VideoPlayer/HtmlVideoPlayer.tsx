@@ -8,6 +8,7 @@ import playerConfig from '@root/store/playerConfig'
 import { createElement, throttle, tryCatch } from '@root/utils'
 import { attachVideoDiagnostics, diag, describeEl } from '@root/utils/diag'
 import { notifyPageReloadNeeded } from '@root/utils/pageToast'
+import { applyRenderFallback, markRenderRisk } from '@root/utils/renderFallback'
 import { ComponentProps } from 'react'
 import { createRoot } from 'react-dom/client'
 import { sendMessage as sendBgMessage } from 'webext-bridge/content-script'
@@ -92,8 +93,9 @@ export class HtmlVideoPlayer extends VideoPlayerBase {
       videoPlayerRef: { current: null },
     }
 
-    const renderMode =
-      playerConfig.forceDocPIPRenderType || configStore.docPIP_renderType
+    const renderMode = applyRenderFallback(
+      playerConfig.forceDocPIPRenderType || configStore.docPIP_renderType,
+    )
 
     const playerComponent = await (async () => {
       switch (renderMode) {
@@ -280,8 +282,17 @@ export class HtmlVideoPlayer extends VideoPlayerBase {
       this.playerRootEl = undefined
       const restoreResult = restoreWebVideoPlayerElState()
       if (restoreResult === 'detached') {
+        markRenderRisk('restore-detached')
         notifyPageReloadNeeded('player closed')
+      } else if (
+        (renderMode === DocPIPRenderType.replaceVideoEl ||
+          renderMode === DocPIPRenderType.replaceWebVideoDom) &&
+        !document.querySelector('video')
+      ) {
+        // 关闭后页面上一个 video 都不剩，基本可以断定页面被我们搬坏了
+        markRenderRisk('page-video-lost')
       }
+      // 注意：'occupied' 说明页面自己已经有可用的 video，不算坏事，不记降级
       this.unloadPreCanvasVideoStream()
     })
   }

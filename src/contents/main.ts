@@ -21,6 +21,7 @@ import {
   tryCatch,
 } from '@root/utils'
 import { diag, installDiagDump } from '@root/utils/diag'
+import { clearRenderRisk } from '@root/utils/renderFallback'
 import { t } from '@root/utils/i18n'
 import { getMediaStreamInGetter } from '@root/utils/webRTC'
 import {
@@ -96,6 +97,11 @@ if (isTop) {
 
 function main() {
   installDiagDump()
+  // 调试用：清除本站的渲染降级记忆
+  ;(window as any).__dmmpClearRenderFallback = () => {
+    clearRenderRisk()
+    return 'cleared'
+  }
   let provider: WebProvider | undefined
   let getProvider = () => {
     provider = _getWebProvider()

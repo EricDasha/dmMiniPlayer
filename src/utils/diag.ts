@@ -32,11 +32,38 @@ const netInfo = () => {
   }
 }
 
+/**
+ * 内容脚本跑在隔离世界，页面的 DevTools 控制台看不到 window 上的东西。
+ * 所以把日志镜像到 <html data-dmmp-log>，页面里用 dataset 就能读到。
+ */
+const flushToDom = () => {
+  try {
+    document.documentElement.setAttribute(
+      'data-dmmp-log',
+      JSON.stringify(getLog()),
+    )
+  } catch (error) {
+    console.warn('[dmmp:diag] flush failed', error)
+  }
+}
+
+let flushTimer: ReturnType<typeof setTimeout> | null = null
+const scheduleFlush = () => {
+  if (flushTimer) return
+  flushTimer = setTimeout(() => {
+    flushTimer = null
+    flushToDom()
+  }, 800)
+}
+
 export function diag(event: string, data?: Record<string, any>) {
   const log = getLog()
   log.push({ t: Date.now(), event, data })
   if (log.length > MAX_ENTRIES) log.splice(0, log.length - MAX_ENTRIES)
   console.log('[dmmp:diag]', event, data)
+  // 出错类事件立刻落盘，别等防抖
+  if (event.includes('error')) flushToDom()
+  else scheduleFlush()
 }
 
 export function dumpDiag() {
@@ -87,4 +114,7 @@ export function attachVideoDiagnostics(videoEl: HTMLVideoElement) {
 
 export function installDiagDump() {
   ;(window as any).__dmmpDump = dumpDiag
+  // 版本标记：能看到这个属性，说明新构建已经在跑了
+  document.documentElement.setAttribute('data-dmmp-diag', 'diag-2')
+  flushToDom()
 }

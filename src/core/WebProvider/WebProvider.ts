@@ -9,6 +9,7 @@ import {
   tryCatch,
   wait,
 } from '@root/utils'
+import { applyRenderFallback } from '@root/utils/renderFallback'
 import EventSwitcher from '@root/utils/EventSwitcher'
 import playerConfig from '@root/store/playerConfig'
 import { checkIsLive } from '@root/utils/video'
@@ -77,8 +78,9 @@ export default abstract class WebProvider
 
     const provider = (() => {
       if (
-        (playerConfig.forceDocPIPRenderType ||
-          configStore.docPIP_renderType) === DocPIPRenderType.replaceWebVideoDom
+        applyRenderFallback(
+          playerConfig.forceDocPIPRenderType || configStore.docPIP_renderType,
+        ) === DocPIPRenderType.replaceWebVideoDom
       )
         return new ReplacerWebProvider()
       if (configStore.useDocPIP) return new DocPIPWebProvider()
