@@ -19,10 +19,12 @@ import {
   getIframeElFromSource,
   getWindowFromObj,
   tryCatch,
+  wait,
 } from '@root/utils'
 import { diag, installDiagDump } from '@root/utils/diag'
-import { clearRenderRisk } from '@root/utils/renderFallback'
+import { clearRenderRisk, markRenderRisk } from '@root/utils/renderFallback'
 import { t } from '@root/utils/i18n'
+import { notifyVideoLost } from '@root/utils/pageToast'
 import { getMediaStreamInGetter } from '@root/utils/webRTC'
 import {
   onPostMessage,
@@ -180,7 +182,8 @@ function main() {
   }
 
   const requestVideoPIP = async (strict = false) => {
-    let hasVideo = !!dq1('video')
+    let videoEl = dq1('video')
+    let hasVideo = !!videoEl
     let isIframeMode = false
 
     if (!hasVideo) {
@@ -247,42 +250,64 @@ function main() {
       return { state: 'error', errType: 'no-video' }
     }
 
-    // 先直接尝试开窗。以前是靠 hasBeenActive 猜“有没有用户激活”，猜错时
-    // video 元素已经被搬进播放器容器、开窗又失败，页面就只剩声音没有画面。
-    // 现在失败会先把元素还回页面（见 WebProvider.openPlayer 的兜底），再让用户点一下重试。
+    // 开窗需要“用户激活”，而工具栏图标的点击不算数。
+    // 没有激活就绝不去搬元素：搬了再失败，站点会重建播放器，页面就废了。
     const isActivationError = (error: unknown) =>
       /user gesture|user activation|NotAllowedError|not allowed/i.test(
         String((error as Error)?.message ?? error),
       )
 
+    // 让用户点一下页面拿到激活，再打开一次。
+    // 必须带上已知的元素——搬动/还回会让站点重建播放器，这一刻页面上可能
+    // 暂时一个 video 都没有，重新查找会直接失败。
+    const openAfterUserClick = () => {
+      void waitingPageActive().then(async (granted) => {
+        if (!granted || !navigator.userActivation.isActive) return
+        try {
+          if (!videoEl || !videoEl.isConnected) {
+            await wait(300)
+            videoEl = dq1('video') ?? videoEl
+          }
+          if (!videoEl) {
+            diag('requestVideoPIP:retry-no-video')
+            return
+          }
+          await openPlayer({ videoEl })
+        } catch (error) {
+          diag('requestVideoPIP:retry-failed', {
+            message: String((error as Error)?.message ?? error),
+          })
+          // 拿到激活仍然打不开：这个站点的搬元素路径不可靠，下次直接走 capture
+          markRenderRisk('pip-retry-failed')
+          notifyVideoLost()
+        }
+      })
+    }
+
+    if (!navigator.userActivation.isActive) {
+      diag('requestVideoPIP:need-activation', {
+        hasBeenActive: navigator.userActivation.hasBeenActive,
+        hasVideo: !!videoEl,
+      })
+      if (strict) return { state: 'error', errType: 'user-activation' }
+      openAfterUserClick()
+      return { state: 'ok' }
+    }
+
     try {
-      await openPlayer()
+      await openPlayer(videoEl ? { videoEl } : undefined)
       return { state: 'ok' }
     } catch (error) {
       diag('requestVideoPIP:open-failed', {
         message: String((error as Error)?.message ?? error),
         strict,
-        isActive: navigator.userActivation.isActive,
-        hasBeenActive: navigator.userActivation.hasBeenActive,
       })
-      if (!isActivationError(error)) {
+      if (!isActivationError(error) || strict) {
         return { state: 'error', errType: 'user-activation' }
       }
     }
 
-    if (strict) return { state: 'error', errType: 'user-activation' }
-
-    // 缺用户激活：元素已还回页面，铺提示让用户点一下再重试一次
-    void waitingPageActive().then(async (granted) => {
-      if (!granted || !navigator.userActivation.isActive) return
-      try {
-        await openPlayer()
-      } catch (error) {
-        diag('requestVideoPIP:retry-failed', {
-          message: String((error as Error)?.message ?? error),
-        })
-      }
-    })
+    openAfterUserClick()
     return { state: 'ok' }
   }
 
