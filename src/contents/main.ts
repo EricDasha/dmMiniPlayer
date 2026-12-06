@@ -20,6 +20,8 @@ import {
   getWindowFromObj,
   tryCatch,
 } from '@root/utils'
+import { diag, installDiagDump } from '@root/utils/diag'
+import { t } from '@root/utils/i18n'
 import { getMediaStreamInGetter } from '@root/utils/webRTC'
 import {
   onPostMessage,
@@ -57,6 +59,10 @@ if (isTop) {
   function setCrossOriginOnVideo(video: HTMLVideoElement) {
     if (video.src.startsWith('blob:')) return
     if (video.crossOrigin) return
+    diag('page:set-cross-origin', {
+      src: (video.currentSrc || video.src).slice(0, 120),
+      readyState: video.readyState,
+    })
     video.crossOrigin = 'anonymous'
   }
 
@@ -89,6 +95,7 @@ if (isTop) {
 }
 
 function main() {
+  installDiagDump()
   let provider: WebProvider | undefined
   let getProvider = () => {
     provider = _getWebProvider()
@@ -96,20 +103,58 @@ function main() {
     return provider
   }
 
-  const waitingPageActive = async () => {
-    if (navigator.userActivation.isActive) return
-    return new Promise<void>((res) => {
-      const coverEl = createElement('div')
-      ;(coverEl as any).style =
-        'width:100%;height:100%;position:fixed;top:0;left:0;z-index:9999999;'
+  /**
+   * 页面没有用户激活时，铺一层可见的提示遮罩，点一下页面即可拿到激活再继续。
+   * 旧实现是全屏透明遮罩 + 无超时无清理，点不中或用户切走就会把页面永久挡住。
+   */
+  const PAGE_ACTIVE_TIMEOUT = 30 * 1000
+  let pendingPageActive: Promise<boolean> | null = null
+  const waitingPageActive = (): Promise<boolean> => {
+    if (navigator.userActivation.isActive) return Promise.resolve(true)
+    if (pendingPageActive) return pendingPageActive
+
+    pendingPageActive = new Promise<boolean>((resolve) => {
+      const coverEl = createElement('div', {
+        style:
+          'position:fixed;inset:0;z-index:9999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);cursor:pointer;',
+        children: [
+          createElement('div', {
+            style:
+              'padding:12px 18px;border-radius:8px;background:rgba(0,0,0,.78);color:#fff;font-size:14px;line-height:1.5;font-family:system-ui,-apple-system,sans-serif;pointer-events:none;',
+            textContent: t('popup.tips'),
+          }),
+        ],
+      })
+      coverEl.id = 'dmmp-page-active-cover'
       document.body.appendChild(coverEl)
+
+      let done = false
+      const finish = (ok: boolean) => {
+        if (done) return
+        done = true
+        clearTimeout(timerId)
+        document.removeEventListener('keydown', onKeydown, true)
+        window.removeEventListener('pagehide', onPageHide)
+        coverEl.remove()
+        pendingPageActive = null
+        resolve(ok)
+      }
+      const onKeydown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') finish(false)
+      }
+      const onPageHide = () => finish(false)
+      const timerId = setTimeout(() => finish(false), PAGE_ACTIVE_TIMEOUT)
+
       coverEl.addEventListener('click', (e) => {
         if (!e.isTrusted) return
         if (!navigator.userActivation.isActive) return
-        document.body.removeChild(coverEl)
-        res()
+        finish(true)
       })
+      document.addEventListener('keydown', onKeydown, true)
+      window.addEventListener('pagehide', onPageHide)
     })
+
+    return pendingPageActive
   }
 
   let isWaiting = false
@@ -204,7 +249,9 @@ function main() {
         )
 
     if (isMustUserActivation) {
-      waitingPageActive().then(() => {
+      waitingPageActive().then((ok) => {
+        if (!ok) return
+        if (!navigator.userActivation.isActive) return
         openPlayer()
       })
       return { state: 'error', errType: 'user-activation' }

@@ -292,5 +292,7 @@
   },
   "hidden": "Hidden",
   "hover": "Hover",
-  "click": "Click"
+  "click": "Click",
+  "pageToastVideoElLost": "The page video was detached and may no longer play. Reload the page to recover.",
+  "pageToastReloadPage": "Reload"
 }

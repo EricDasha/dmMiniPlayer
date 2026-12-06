@@ -37,6 +37,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { describeEl, diag } from '@root/utils/diag'
 import AppRoot from '../AppRoot'
 import VideoPlayerSide from '../VideoPlayer/Side'
 import SubtitleSelection from '../VideoPlayer/subtitle/SubtitleSelection'
@@ -355,10 +356,16 @@ const VideoPlayerV2Inner = observer(
     })
     const updateVideo = useMemoizedFn((video: HTMLVideoElement) => {
       if (videoRef.current && videoPlayerRef.current && props.useWebVideo) {
-        const videoInVp = hasParent(videoRef.current, videoPlayerRef.current)
+        const prevVideo = videoRef.current
+        const videoInVp = hasParent(prevVideo, videoPlayerRef.current)
         // 避免检测到替换了video，但旧video还存在vp中
+        // 正常情况下旧元素已经被 HtmlVideoPlayer 还原回页面了，还留在这里说明还原失败
         if (videoInVp) {
-          videoRef.current.parentElement!.removeChild(videoRef.current)
+          diag('webVideoElState:drop-old-video', {
+            connected: prevVideo.isConnected,
+            video: describeEl(prevVideo),
+          })
+          prevVideo.parentElement?.removeChild(prevVideo)
         }
       }
 

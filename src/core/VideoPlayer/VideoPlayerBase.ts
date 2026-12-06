@@ -3,6 +3,7 @@ import { makeObservable, runInAction } from 'mobx'
 import configStore from '@root/store/config'
 import playerConfig from '@root/store/playerConfig'
 import { DocPIPRenderType } from '@root/types/config'
+import { attachVideoDiagnostics, describeEl, diag } from '@root/utils/diag'
 import { SideSwitcher } from '../SideSwitcher'
 import SubtitleManager from '../SubtitleManager'
 import { DanmakuEngine } from '../danmaku/DanmakuEngine'
@@ -22,6 +23,14 @@ export type BaseComponent = {
   /**网站的video dom */
   webVideoEl: HTMLVideoElement
 }
+
+/**
+ * 还原网页 video 元素的结果：
+ * - restored: 已放回原容器
+ * - occupied: 原容器里已经有站点自己的 video，不插入，避免出现两个视频
+ * - detached: 原容器已脱离文档（站点重建过播放器），页面大概率需要刷新
+ */
+export type RestoreVideoElResult = 'restored' | 'occupied' | 'detached'
 
 export const supportOnVideoChangeTypes = [
   DocPIPRenderType.replaceVideoEl,
@@ -141,23 +150,68 @@ export default class VideoPlayerBase
       throw Error('不正常的video标签')
     }
 
-    const originInParentIndex = [...videoEl.parentElement.children].findIndex(
+    const originInParentIndex = [...originParent.children].findIndex(
         (child) => child == videoEl,
       ),
+      /** 记录下一个兄弟元素，比索引更稳，站点插入节点也不会错位 */
+      nextElementSibling = videoEl.nextElementSibling,
       hasController = videoEl.controls,
       originStyle = videoEl.getAttribute('style')
     videoEl.controls = false
 
-    return () => {
+    attachVideoDiagnostics(videoEl)
+    diag('webVideoElState:save', {
+      video: describeEl(videoEl),
+      parent: describeEl(originParent),
+      index: originInParentIndex,
+      next: describeEl(nextElementSibling),
+    })
+
+    return (): RestoreVideoElResult => {
       videoEl.controls = hasController
-      if (!originParent.childNodes[originInParentIndex]) {
-        originParent.appendChild(videoEl)
-      } else {
-        originParent.insertBefore(
-          videoEl,
-          originParent.childNodes[originInParentIndex],
-        )
+
+      // 站点重建了播放器容器，原位置已经不存在，插进去也是死节点
+      if (!originParent.isConnected) {
+        diag('webVideoElState:restore-detached', {
+          video: describeEl(videoEl),
+          parent: describeEl(originParent),
+        })
+        return 'detached'
       }
+
+      // 容器里已经有站点自己的 video，插回去会变成两个视频
+      const occupiedVideo = [...originParent.querySelectorAll('video')].find(
+        (el) => el !== videoEl,
+      )
+      if (occupiedVideo) {
+        diag('webVideoElState:restore-occupied', {
+          video: describeEl(videoEl),
+          occupied: describeEl(occupiedVideo),
+          parent: describeEl(originParent),
+        })
+        return 'occupied'
+      }
+
+      let inserted = false
+      if (nextElementSibling?.parentElement === originParent) {
+        originParent.insertBefore(videoEl, nextElementSibling)
+        inserted = true
+      }
+      if (!inserted) {
+        const refNode = originParent.children[originInParentIndex]
+        if (refNode && refNode !== videoEl) {
+          originParent.insertBefore(videoEl, refNode)
+          inserted = true
+        }
+      }
+      if (!inserted) originParent.appendChild(videoEl)
+
+      diag('webVideoElState:restore-ok', {
+        video: describeEl(videoEl),
+        parent: describeEl(originParent),
+        connected: videoEl.isConnected,
+      })
+      return 'restored'
     }
   }
 }

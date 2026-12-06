@@ -6,13 +6,18 @@ import WebextEvent from '@root/shared/webextEvent'
 import configStore from '@root/store/config'
 import playerConfig from '@root/store/playerConfig'
 import { createElement, throttle, tryCatch } from '@root/utils'
+import { attachVideoDiagnostics, diag, describeEl } from '@root/utils/diag'
+import { notifyPageReloadNeeded } from '@root/utils/pageToast'
 import { ComponentProps } from 'react'
 import { createRoot } from 'react-dom/client'
 import { sendMessage as sendBgMessage } from 'webext-bridge/content-script'
 import { DocPIPRenderType } from '@root/types/config'
 import CanvasVideo from '../CanvasVideo'
 import { PlayerEvent } from '../event'
-import VideoPlayerBase, { supportOnVideoChangeTypes } from './VideoPlayerBase'
+import VideoPlayerBase, {
+  RestoreVideoElResult,
+  supportOnVideoChangeTypes,
+} from './VideoPlayerBase'
 
 const docPIPStyleEl = createElement('style', {
   innerText: 'html, body { height: 100% }',
@@ -207,13 +212,23 @@ export class HtmlVideoPlayer extends VideoPlayerBase {
     const supportOnVideoChange = supportOnVideoChangeTypes.includes(renderMode)
 
     this.on(PlayerEvent.webVideoChanged, (newVideoEl) => {
-      console.log('observeVideoElChange', newVideoEl)
+      const prevVideoEl = this.webVideoEl
+      diag('video:changed', {
+        from: describeEl(prevVideoEl),
+        to: describeEl(newVideoEl),
+        same: prevVideoEl === newVideoEl,
+        renderMode,
+      })
+      attachVideoDiagnostics(newVideoEl)
       this.webVideoEl = newVideoEl
 
       if (!supportOnVideoChange) return
       switch (renderMode) {
         case DocPIPRenderType.replaceWebVideoDom:
         case DocPIPRenderType.replaceVideoEl: {
+          // 注意：这里不能把旧元素还回页面。
+          // 站点换元素时通常会把新元素放进同一个容器，旧元素插回去会和站点抢位置，
+          // 反而更容易把播放器搞死（实测丢失更多）。还原只在关闭小窗时做。
           vpRef.updateVideo(newVideoEl)
           // 控制要不要把上一个还原
           restoreWebVideoPlayerElState =
@@ -247,7 +262,8 @@ export class HtmlVideoPlayer extends VideoPlayerBase {
     })
 
     // 用来把video元素还原回原本位置的方法
-    let restoreWebVideoPlayerElState = () => {}
+    let restoreWebVideoPlayerElState: () => RestoreVideoElResult = () =>
+      'restored'
 
     if (
       renderMode === DocPIPRenderType.replaceVideoEl ||
@@ -262,7 +278,10 @@ export class HtmlVideoPlayer extends VideoPlayerBase {
       // ReplacerWebProvider里套的一层container root unmount好像会传染到这个组件？这里再unmount会报错
       tryCatch(() => reactRoot.unmount())
       this.playerRootEl = undefined
-      restoreWebVideoPlayerElState()
+      const restoreResult = restoreWebVideoPlayerElState()
+      if (restoreResult === 'detached') {
+        notifyPageReloadNeeded('player closed')
+      }
       this.unloadPreCanvasVideoStream()
     })
   }
