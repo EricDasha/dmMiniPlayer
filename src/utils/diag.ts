@@ -2,7 +2,31 @@
  * 轻量诊断记录。数据只留在页面 window.__dmmpLog 里，方便问题复现后一次性导出。
  * 不做行为改动，只记录。
  */
+import WebextEvent from '@root/shared/webextEvent'
+import { sendMessage } from 'webext-bridge/content-script'
+
 type DiagEntry = { t: number; event: string; data?: Record<string, any> }
+
+/** 攒够一小批再发给后台，避免媒体事件把消息通道刷爆 */
+let pendingToBg: DiagEntry[] = []
+let sendTimer: ReturnType<typeof setTimeout> | null = null
+const scheduleSend = (entry: DiagEntry) => {
+  pendingToBg.push(entry)
+  if (sendTimer) return
+  sendTimer = setTimeout(() => {
+    sendTimer = null
+    const entries = pendingToBg
+    pendingToBg = []
+    try {
+      void sendMessage(WebextEvent.diagLog, {
+        url: location.href,
+        entries,
+      }).catch(() => undefined)
+    } catch (error) {
+      // 某些上下文（playground 等）没有扩展运行时，忽略即可
+    }
+  }, 500)
+}
 
 const LOG_KEY = '__dmmpLog'
 const MAX_ENTRIES = 300
@@ -61,6 +85,7 @@ export function diag(event: string, data?: Record<string, any>) {
   log.push({ t: Date.now(), event, data })
   if (log.length > MAX_ENTRIES) log.splice(0, log.length - MAX_ENTRIES)
   console.log('[dmmp:diag]', event, data)
+  scheduleSend({ t: Date.now(), event, data })
   // 出错类事件立刻落盘，别等防抖
   if (event.includes('error')) flushToDom()
   else scheduleFlush()

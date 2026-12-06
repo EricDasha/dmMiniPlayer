@@ -7,7 +7,7 @@ import configStore from '@root/store/config'
 import playerConfig from '@root/store/playerConfig'
 import { createElement, throttle, tryCatch } from '@root/utils'
 import { attachVideoDiagnostics, diag, describeEl } from '@root/utils/diag'
-import { notifyPageReloadNeeded } from '@root/utils/pageToast'
+import { notifyPageReloadNeeded, notifyVideoLost } from '@root/utils/pageToast'
 import { applyRenderFallback, markRenderRisk } from '@root/utils/renderFallback'
 import { ComponentProps } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -278,7 +278,49 @@ export class HtmlVideoPlayer extends VideoPlayerBase {
     // 开窗失败等异常路径不会走到 close，先把还原方法挂到实例上兜底
     this.setPendingRestoreVideoEl(restoreWebVideoPlayerElState)
 
+    // 看门狗：小窗开着时，元素必须挂在主文档或画中画文档里。
+    // 两边都不在就是孤儿节点——视频还在播（有声音、按钮显示暂停），画面哪儿都没有。
+    let watchdogStartTimer: ReturnType<typeof setTimeout> | null = null
+    let orphanWatchdog: ReturnType<typeof setInterval> | null = null
+    const stopOrphanWatchdog = () => {
+      if (watchdogStartTimer) clearTimeout(watchdogStartTimer)
+      if (orphanWatchdog) clearInterval(orphanWatchdog)
+      watchdogStartTimer = null
+      orphanWatchdog = null
+    }
+    if (
+      renderMode === DocPIPRenderType.replaceVideoEl ||
+      renderMode === DocPIPRenderType.replaceWebVideoDom
+    ) {
+      // 开窗本身要时间，3 秒后再开始盯
+      let orphanHits = 0
+      watchdogStartTimer = setTimeout(() => {
+        orphanWatchdog = setInterval(() => {
+          const videoEl = this.webVideoEl
+          const pipDoc = window.documentPictureInPicture?.window?.document
+          const healthy =
+            !videoEl || videoEl.isConnected || !!pipDoc?.contains(videoEl)
+          if (healthy) {
+            orphanHits = 0
+            return
+          }
+          orphanHits++
+          // 换元素时会有短暂的空窗，连续两次都孤立才算真丢了
+          if (orphanHits < 2) return
+
+          diag('watchdog:orphan-video', { video: describeEl(videoEl) })
+          stopOrphanWatchdog()
+          markRenderRisk('orphan-video')
+          tryCatch(() => window.documentPictureInPicture?.window?.close())
+          const result = this.restoreWebVideoEl()
+          diag('watchdog:orphan-restore', { result })
+          if (result !== 'restored') notifyVideoLost()
+        }, 2000)
+      }, 3000)
+    }
+
     this.on(PlayerEvent.close, () => {
+      stopOrphanWatchdog()
       // ReplacerWebProvider里套的一层container root unmount好像会传染到这个组件？这里再unmount会报错
       tryCatch(() => reactRoot.unmount())
       this.playerRootEl = undefined

@@ -34,6 +34,11 @@ enum WebextEvent {
   reloadPage = 'reloadPage',
 
   keepAlive = 'keepAlive',
+
+  /**内容脚本上报诊断日志，由后台落盘 */
+  diagLog = 'diagLog',
+  /**导出已落盘的诊断日志 */
+  exportDiagLog = 'exportDiagLog',
 }
 
 export default WebextEvent

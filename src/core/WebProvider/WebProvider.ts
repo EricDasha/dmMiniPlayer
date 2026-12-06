@@ -173,6 +173,7 @@ export default abstract class WebProvider
       throw error
     }
 
+    diag('player:open-ok', { url: location.href })
     sendMessage('PIP-active', { name: 'PIP-active' })
 
     this.miniPlayer.on(PlayerEvent.close, () => {

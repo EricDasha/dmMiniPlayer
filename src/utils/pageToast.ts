@@ -1,3 +1,5 @@
+import WebextEvent from '@root/shared/webextEvent'
+import { sendMessage } from 'webext-bridge/content-script'
 import { t } from './i18n'
 
 type PageToastOptions = {
@@ -7,6 +9,8 @@ type PageToastOptions = {
   duration?: number
   actionText?: string
   onAction?: () => void
+  /** 多个操作按钮，优先于 actionText/onAction */
+  actions?: { text: string; onClick: () => void }[]
 }
 
 const CONTAINER_ID = 'dmmp-page-toast-root'
@@ -74,9 +78,15 @@ export default function pageToast(
   textEl.textContent = message
   el.appendChild(textEl)
 
-  if (actionText && onAction) {
+  const buttonList = options.actions?.length
+    ? options.actions
+    : actionText && onAction
+      ? [{ text: actionText, onClick: onAction }]
+      : []
+
+  buttonList.forEach(({ text, onClick }) => {
     const btn = document.createElement('button')
-    btn.textContent = actionText
+    btn.textContent = text
     Object.assign(btn.style, {
       pointerEvents: 'auto',
       cursor: 'pointer',
@@ -90,13 +100,13 @@ export default function pageToast(
     })
     btn.addEventListener('click', () => {
       try {
-        onAction()
+        onClick()
       } finally {
         dismiss()
       }
     })
     el.appendChild(btn)
-  }
+  })
 
   function dismiss() {
     const current = activeToasts.get(id)
@@ -142,4 +152,33 @@ export function notifyRenderFallback() {
     id: 'dmmp-render-fallback',
     duration: 8000,
   })
+}
+
+/** 视频元素丢了：给两个按钮，一个导出日志，一个刷新页面 */
+export function notifyVideoLost() {
+  pageToast(t('pageToastVideoElLost'), {
+    id: 'dmmp-video-lost',
+    duration: 0,
+    actions: [
+      {
+        text: t('pageToastExportLog'),
+        onClick: () => {
+          void exportDiagLog()
+        },
+      },
+      {
+        text: t('pageToastReloadPage'),
+        onClick: () => location.reload(),
+      },
+    ],
+  })
+}
+
+/** 让后台把已落盘的诊断日志导出成文件 */
+export const exportDiagLog = async () => {
+  try {
+    await sendMessage(WebextEvent.exportDiagLog, null)
+  } catch (error) {
+    console.warn('导出诊断日志失败', error)
+  }
 }
