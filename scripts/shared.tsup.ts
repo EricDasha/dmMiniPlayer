@@ -72,6 +72,12 @@ export const shareConfig = {
       )
     })
     fs.copySync(pr('../assets'), pr(outDir, './assets'))
+    // 设置面板跑在 shadow DOM 里，样式只能通过 styleHref 外链进来；
+    // 以前只有 dev 会拷这个文件，生产构建的设置面板因此完全没有样式。
+    fs.copySync(
+      pr('../node_modules/@apad/setting-panel/lib/index.css'),
+      pr(outDir, './setting-panel.css'),
+    )
 
     manifest.web_accessible_resources = [
       {

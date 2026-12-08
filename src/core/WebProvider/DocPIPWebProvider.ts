@@ -7,7 +7,12 @@ import configStore, {
 } from '@root/store/config'
 import type { NativeWindowOpacityTarget } from '@root/shared/nativeWindowOpacity'
 import { NATIVE_WINDOW_TITLE_MARKER } from '@root/shared/nativeWindowOpacity'
-import { calculateNewDimensions, createElement } from '@root/utils'
+import {
+  calculateNewDimensions,
+  createElement,
+  tryCatch,
+  wait,
+} from '@root/utils'
 import onRouteChange from '@root/inject/csUtils/onRouteChange'
 import { getDocPIPBorderSize } from '@root/utils/docPIP'
 import {
@@ -224,20 +229,9 @@ export default class DocPIPWebProvider extends WebProvider {
       WebextEvent.probeNativeWindowOpacity,
       { force: true },
     ).catch(() => false)
-    this.disableYoutubeMiniplayer()
-    try {
-      await this.miniPlayer.init()
-    } catch (error) {
-      this.restoreYoutubeMiniplayer()
-      throw error
-    }
-    const playerEl = this.miniPlayer.playerRootEl
-    if (!playerEl) {
-      this.restoreYoutubeMiniplayer()
-      console.error('不正常的miniPlayer.init()，没有 playerEl', this.miniPlayer)
-      throw Error('不正常的miniPlayer.init()')
-    }
-
+    // 先申请画中画窗口，再初始化播放器。
+    // 反过来（先搬元素、再申请窗口）在缺少用户激活时会把元素搬到一半就失败，
+    // 站点趁这个空档重建播放器，页面就废了。better-picture / PicNPic 都是先开窗后搬。
     console.log('[docPIP_WH] real width height', { width, height })
     let pipWindow: Window
     try {
@@ -246,13 +240,29 @@ export default class DocPIPWebProvider extends WebProvider {
         height,
       })
     } catch (error) {
-      // 开窗失败：恢复标题，元素还原由 WebProvider.openPlayer 的兜底负责
-      this.restoreYoutubeMiniplayer()
+      // 开窗失败：什么都还没动过，恢复标题即可
       document.title = title
       throw error
     }
     this.pipWindow = pipWindow
+
     this.disableYoutubeMiniplayer()
+    const abortOpen: (error: unknown) => never = (error) => {
+      this.restoreYoutubeMiniplayer()
+      tryCatch(() => pipWindow.close())
+      document.title = title
+      throw error
+    }
+    try {
+      await this.miniPlayer.init()
+    } catch (error) {
+      abortOpen(error)
+    }
+    const playerEl = this.miniPlayer.playerRootEl
+    if (!playerEl) {
+      console.error('不正常的miniPlayer.init()，没有 playerEl', this.miniPlayer)
+      abortOpen(Error('不正常的miniPlayer.init()'))
+    }
     // SPA 切视频会重建播放器、miniplayer 模块可能回归：窗开着就持续压制；
     // 注册点放在开窗成功之后，之前失败抛错不留监听
     this.addOnUnloadFn(

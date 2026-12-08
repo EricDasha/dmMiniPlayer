@@ -17,6 +17,7 @@ import Browser from 'webextension-polyfill'
 const STORAGE_KEY = 'dmmpDiagLog'
 const MAX_ENTRIES = 3000
 const MENU_ID = 'dmmp-export-diag'
+const MENU_PAGE_ID = 'dmmp-export-diag-page'
 
 type Entry = Record<string, any>
 
@@ -77,17 +78,58 @@ onMessage(WebextEvent.diagLog, async ({ data }) => {
 
 onMessage(WebextEvent.exportDiagLog, () => downloadLog())
 
-try {
-  void Browser.contextMenus.removeAll().then(() => {
-    Browser.contextMenus.create({
-      id: MENU_ID,
-      title: t('contextMenuExportDiag'),
-      contexts: ['all'],
+/**
+ * 只增自己的这一项。
+ * 这里绝对不能 removeAll()：background/index.ts 里的「打开设置」「悬浮按钮」
+ * 也是用 contextMenus 创建的，removeAll 会把它们一起删掉。
+ *
+ * 不再依赖 contextMenus.getAll() 做去重：那个调用在某些 Edge 版本上会直接抛错，
+ * 抛错又被 catch 吞掉，结果一条菜单都建不出来。改成直接 create，
+ * 重复 id 的报错忽略即可。
+ */
+const createMenu = (
+  props: Parameters<typeof Browser.contextMenus.create>[0],
+) => {
+  try {
+    Browser.contextMenus.create(props, () => {
+      const err = Browser.runtime.lastError
+      if (err && !/duplicate/i.test(err.message || '')) {
+        console.warn('contextMenus.create 失败', props.id, err.message)
+      }
     })
-  })
-  Browser.contextMenus.onClicked.addListener((info) => {
-    if (info.menuItemId === MENU_ID) void downloadLog()
-  })
-} catch (error) {
-  console.warn('contextMenus 注册失败', error)
+  } catch (error) {
+    console.warn('contextMenus.create 抛错', props.id, error)
+  }
 }
+
+const PAGE_CONTEXTS = [
+  'page',
+  'frame',
+  'selection',
+  'link',
+  'image',
+  'video',
+  'audio',
+  'editable',
+] as const
+
+const ensureMenu = () => {
+  createMenu({
+    id: MENU_ID,
+    title: t('contextMenuExportDiag'),
+    contexts: ['action'],
+  })
+  createMenu({
+    id: MENU_PAGE_ID,
+    title: t('contextMenuExportDiag'),
+    contexts: [...PAGE_CONTEXTS],
+  })
+}
+
+ensureMenu()
+Browser.runtime.onInstalled.addListener(() => ensureMenu())
+Browser.runtime.onStartup.addListener(() => ensureMenu())
+Browser.contextMenus.onClicked.addListener((info) => {
+  if (info.menuItemId === MENU_ID || info.menuItemId === MENU_PAGE_ID)
+    void downloadLog()
+})

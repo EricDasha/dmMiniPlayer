@@ -139,7 +139,12 @@ export function attachVideoDiagnostics(videoEl: HTMLVideoElement) {
 
 export function installDiagDump() {
   ;(window as any).__dmmpDump = dumpDiag
-  // 版本标记：能看到这个属性，说明新构建已经在跑了
-  document.documentElement.setAttribute('data-dmmp-diag', 'diag-2')
-  flushToDom()
+  // 内容脚本在 document_start 就跑，这里绝不能抛错，否则整个 main() 会中断，
+  // 后面的消息注册（包括「打开设置」）就全没了
+  try {
+    document.documentElement?.setAttribute('data-dmmp-diag', 'diag-2')
+    flushToDom()
+  } catch (error) {
+    console.warn('[dmmp:diag] install failed', error)
+  }
 }

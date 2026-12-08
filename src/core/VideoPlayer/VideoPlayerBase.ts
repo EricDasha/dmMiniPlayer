@@ -4,7 +4,6 @@ import configStore from '@root/store/config'
 import playerConfig from '@root/store/playerConfig'
 import { DocPIPRenderType } from '@root/types/config'
 import { attachVideoDiagnostics, describeEl, diag } from '@root/utils/diag'
-import { applyRenderFallback } from '@root/utils/renderFallback'
 import { SideSwitcher } from '../SideSwitcher'
 import SubtitleManager from '../SubtitleManager'
 import { DanmakuEngine } from '../danmaku/DanmakuEngine'
@@ -100,9 +99,8 @@ export default class VideoPlayerBase
 
     await this.onInit()
 
-    const renderMode = applyRenderFallback(
-      playerConfig.forceDocPIPRenderType || configStore.docPIP_renderType,
-    )
+    const renderMode =
+      playerConfig.forceDocPIPRenderType || configStore.docPIP_renderType
     const supportOnVideoChange = supportOnVideoChangeTypes.includes(renderMode)
 
     if (supportOnVideoChange) {
@@ -167,21 +165,18 @@ export default class VideoPlayerBase
       throw Error('不正常的video标签')
     }
 
-    const originInParentIndex = [...originParent.children].findIndex(
-        (child) => child == videoEl,
-      ),
-      /** 记录下一个兄弟元素，比索引更稳，站点插入节点也不会错位 */
-      nextElementSibling = videoEl.nextElementSibling,
-      hasController = videoEl.controls,
+    const hasController = videoEl.controls,
       originStyle = videoEl.getAttribute('style')
+    // 用一个注释节点占位。索引会随站点增删子节点而错位，注释节点跟着树走，
+    // 还回时插到它前面就是原位置（参考 better-picture / PicNPic 的做法）。
+    const placeholder = document.createComment('dmmp-source-video')
+    originParent.insertBefore(placeholder, videoEl)
     videoEl.controls = false
 
     attachVideoDiagnostics(videoEl)
     diag('webVideoElState:save', {
       video: describeEl(videoEl),
       parent: describeEl(originParent),
-      index: originInParentIndex,
-      next: describeEl(nextElementSibling),
     })
 
     return (): RestoreVideoElResult => {
@@ -189,6 +184,7 @@ export default class VideoPlayerBase
 
       // 站点重建了播放器容器，原位置已经不存在，插进去也是死节点
       if (!originParent.isConnected) {
+        placeholder.remove()
         diag('webVideoElState:restore-detached', {
           video: describeEl(videoEl),
           parent: describeEl(originParent),
@@ -201,6 +197,7 @@ export default class VideoPlayerBase
         (el) => el !== videoEl,
       )
       if (occupiedVideo) {
+        placeholder.remove()
         diag('webVideoElState:restore-occupied', {
           video: describeEl(videoEl),
           occupied: describeEl(occupiedVideo),
@@ -209,19 +206,13 @@ export default class VideoPlayerBase
         return 'occupied'
       }
 
-      let inserted = false
-      if (nextElementSibling?.parentElement === originParent) {
-        originParent.insertBefore(videoEl, nextElementSibling)
-        inserted = true
+      if (placeholder.parentNode === originParent) {
+        originParent.insertBefore(videoEl, placeholder)
+      } else {
+        // 占位节点被站点清掉了，只能放回末尾，至少还在页面上
+        originParent.appendChild(videoEl)
       }
-      if (!inserted) {
-        const refNode = originParent.children[originInParentIndex]
-        if (refNode && refNode !== videoEl) {
-          originParent.insertBefore(videoEl, refNode)
-          inserted = true
-        }
-      }
-      if (!inserted) originParent.appendChild(videoEl)
+      placeholder.remove()
 
       diag('webVideoElState:restore-ok', {
         video: describeEl(videoEl),

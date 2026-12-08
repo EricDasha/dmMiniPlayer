@@ -10,7 +10,6 @@ import {
   wait,
 } from '@root/utils'
 import { diag } from '@root/utils/diag'
-import { applyRenderFallback } from '@root/utils/renderFallback'
 import EventSwitcher from '@root/utils/EventSwitcher'
 import playerConfig from '@root/store/playerConfig'
 import { checkIsLive } from '@root/utils/video'
@@ -79,9 +78,8 @@ export default abstract class WebProvider
 
     const provider = (() => {
       if (
-        applyRenderFallback(
-          playerConfig.forceDocPIPRenderType || configStore.docPIP_renderType,
-        ) === DocPIPRenderType.replaceWebVideoDom
+        (playerConfig.forceDocPIPRenderType ||
+          configStore.docPIP_renderType) === DocPIPRenderType.replaceWebVideoDom
       )
         return new ReplacerWebProvider()
       if (configStore.useDocPIP) return new DocPIPWebProvider()
@@ -172,6 +170,22 @@ export default abstract class WebProvider
       })
       throw error
     }
+
+    // 记录开窗后「页面里还有没有自己的 video」——用来判断站点是否偷偷重建了播放器
+    const snapshot = (tag: string) => {
+      const pipDoc = window.documentPictureInPicture?.window?.document
+      const pageVideos = [...document.querySelectorAll('video')]
+      const pipVideos = pipDoc ? [...pipDoc.querySelectorAll('video')] : []
+      diag(`video:snapshot:${tag}`, {
+        pageCount: pageVideos.length,
+        pipCount: pipVideos.length,
+        pagePlaying: pageVideos.filter((v) => !v.paused).length,
+        pipPlaying: pipVideos.filter((v) => !v.paused).length,
+        heldInPage: pageVideos.includes(this.webVideo),
+      })
+    }
+    snapshot('open')
+    setTimeout(() => snapshot('open+2s'), 2000)
 
     diag('player:open-ok', { url: location.href })
     sendMessage('PIP-active', { name: 'PIP-active' })

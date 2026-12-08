@@ -8,7 +8,7 @@ import playerConfig from '@root/store/playerConfig'
 import { createElement, throttle, tryCatch } from '@root/utils'
 import { attachVideoDiagnostics, diag, describeEl } from '@root/utils/diag'
 import { notifyPageReloadNeeded, notifyVideoLost } from '@root/utils/pageToast'
-import { applyRenderFallback, markRenderRisk } from '@root/utils/renderFallback'
+import { markRenderRisk } from '@root/utils/renderFallback'
 import { ComponentProps } from 'react'
 import { createRoot } from 'react-dom/client'
 import { sendMessage as sendBgMessage } from 'webext-bridge/content-script'
@@ -93,9 +93,8 @@ export class HtmlVideoPlayer extends VideoPlayerBase {
       videoPlayerRef: { current: null },
     }
 
-    const renderMode = applyRenderFallback(
-      playerConfig.forceDocPIPRenderType || configStore.docPIP_renderType,
-    )
+    const renderMode =
+      playerConfig.forceDocPIPRenderType || configStore.docPIP_renderType
 
     const playerComponent = await (async () => {
       switch (renderMode) {

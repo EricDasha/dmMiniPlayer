@@ -57,7 +57,7 @@ export function createSettingPanel<Config extends Record<string, any>>(props: {
     mobx: { makeAutoObservable, observer, observe: mobxObserve },
     i18n: getIsZh() ? zh : en,
     useShadowDom: isPluginEnv,
-    ...(isPluginEnv && isDev
+    ...(isPluginEnv
       ? { styleHref: Browser.runtime.getURL('/setting-panel.css') }
       : {}),
     async onSave(config) {
