@@ -135,7 +135,8 @@ export const docPIPConfig = {
       },
       {
         value: DocPIPRenderType.capture_captureStream,
-        label: 'Only captureStream',
+        label: t('settingPanel.reactVP_cs'),
+        desc: t('settingPanel.reactVP_csDesc'),
       },
       {
         value: DocPIPRenderType.capture_displayMediaWithCropTarget,
@@ -164,7 +165,8 @@ export const docPIPConfig = {
       },
       {
         value: DocPIPRenderType.capture_captureStream,
-        label: 'Only captureStream',
+        label: t('settingPanel.reactVP_cs'),
+        desc: t('settingPanel.reactVP_csDesc'),
       },
     ],
   }),
