@@ -1,7 +1,10 @@
 import SubtitleDomCaptureManager from '@root/core/SubtitleManager/SubtitleDomCaptureManager'
+import type { SubtitleItem } from '@root/core/SubtitleManager/types'
 import { dq1, tryCatch } from '@root/utils'
 import { suppressYoutubeMiniplayer } from '@root/utils/youtubeMiniplayer'
 import { ExtractPromise } from '@root/utils/typeUtils'
+import { runInAction } from 'mobx'
+import { captionTrackLabel, getCaptionRows, getCaptionTracks } from './timedText'
 import { getVideoInfo } from './utils'
 
 const SETTINGS_BUTTON = '[data-tooltip-target-id="ytp-settings-button"]'
@@ -36,7 +39,30 @@ function findSettingsButtonToClose(): Element | null | undefined {
   return dq1(SETTINGS_BUTTON)
 }
 
+/** 轨道列表 → 字幕选项；重名轨道加序号，否则选中项对不上 */
+function buildSubtitleItems(
+  video?: HTMLVideoElement | null,
+): SubtitleItem[] {
+  const seen = new Map<string, number>()
+  return getCaptionTracks(video).map((track) => {
+    const base = captionTrackLabel(track)
+    const count = (seen.get(base) ?? 0) + 1
+    seen.set(base, count)
+    return {
+      label: count > 1 ? `${base} (${count})` : base,
+      value: track.baseUrl,
+    }
+  })
+}
+
 export default class YoutubeSubtitleManager extends SubtitleDomCaptureManager {
+  /**
+   * 字幕来源：true = 轨道数据（timedtext），false = 播放器菜单 + DOM 抓取。
+   * 默认走数据源——docPIP 里站点样式表没搬过去，rollup 字幕会停止改写，
+   * DOM 抓取在那种场景下必然卡住一句话。
+   */
+  private useTimedText = false
+
   /**
    * 只有 docPIP 把 <video> 搬出播放器时才压制 YouTube miniplayer。
    * 普通 watch 页的 miniplayer 是用户自己的功能，不能因为抓字幕顺手卸掉。
@@ -50,20 +76,47 @@ export default class YoutubeSubtitleManager extends SubtitleDomCaptureManager {
   }
 
   override async onInit() {
-    // 抓字幕要连续点播放器菜单；docPIP 下 video 已被搬走，YouTube 随时会
-    // 重新挂回自家 miniplayer。链条前后各压一次，避免合成交互把它唤醒。
     this.suppressMiniplayerIfDetached()
     try {
+      const items = buildSubtitleItems(this.video)
+      if (items.length) {
+        this.useTimedText = true
+        runInAction(() => {
+          this.subtitleItems = items
+        })
+        return
+      }
+      // 拿不到轨道数据（老视频/接口变动）→ 走原来的 DOM 抓取
+      this.useTimedText = false
       await super.onInit()
     } finally {
       this.suppressMiniplayerIfDetached()
     }
   }
 
+  override async loadSubtitle(value: string) {
+    return getCaptionRows(value, this.video)
+  }
+
   override async autoloadSubtitle() {
     // 选中字幕后会再点一次菜单项让 YouTube 渲染字幕，同样可能唤醒 miniplayer
     this.suppressMiniplayerIfDetached()
     try {
+      if (this.useTimedText) {
+        const loaded = await this.loadAndMountSubtitle()
+        if (loaded) return
+
+        // 数据源这次没拿到（接口改版/临时失败）：退回 DOM 抓取，
+        // 换 label 会触发一次 autorun 重跑，由那次走 DOM 路径完成挂载
+        this.useTimedText = false
+        await super.onInit()
+        const first = this.subtitleItems[0]
+        if (!first) return
+        runInAction(() => {
+          this.nowSubtitleItemsLabel = first.label
+        })
+        return
+      }
       await super.autoloadSubtitle()
     } finally {
       this.suppressMiniplayerIfDetached()

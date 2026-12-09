@@ -141,7 +141,12 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
     this.useSubtitle(label)
   }
 
-  protected listenVideoEvents(video = this.video) {
+  /**
+   * 数据源模式（timedtext/接口/本地文件）真正挂时间轴扫描的入口。
+   * 站点 DOM 抓取模式下 listenVideoEvents 被覆写成空实现，那条路走的是
+   * MutationObserver，不需要 rows 扫描；两套模式共用的地方调这个。
+   */
+  protected listenRowsByVideo(video = this.video) {
     if (!video) throw Error(ERROR_MSG.unInitVideoEl)
 
     // 先清理旧监听，防重复绑定
@@ -204,10 +209,15 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
     }
   }
 
+  /**模块级订阅 video 事件（seeked/timeupdate）的入口，可被站点覆写 */
+  protected listenVideoEvents(video = this.video) {
+    this.listenRowsByVideo(video)
+  }
+
   updateVideo(video: HTMLVideoElement) {
     this.videoUnListen()
     this.video = video
-    this.listenVideoEvents(video)
+    this.listenRowsByVideo(video)
   }
 
   async useSubtitle(subtitleItemsLabel: string) {
@@ -217,10 +227,18 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
   }
 
   protected async autoloadSubtitle() {
+    await this.loadAndMountSubtitle()
+  }
+
+  /**
+   * 数据源模式的标准装配流程：按当前选项取 rows → 翻译 → 挂时间轴扫描。
+   * 返回是否真的拿到了字幕行（空字幕时上层可据此回退到站点 DOM 抓取）。
+   */
+  protected async loadAndMountSubtitle(): Promise<boolean> {
     const subtitleItemsLabel = this.nowSubtitleItemsLabel
     const translateService = this.translateService
     const translateMode = this.translateMode
-    if (!subtitleItemsLabel) return
+    if (!subtitleItemsLabel) return false
     this.resetSubtitleState()
     this.activeSubtitleLabel = subtitleItemsLabel
     // let subtitleData = this.subtitleCache.get(
@@ -313,8 +331,9 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
       )
     }
 
-    this.listenVideoEvents()
+    this.listenRowsByVideo()
     this.showSubtitle = true
+    return this.rows.length > 0
   }
 
   async loadSubtitle(value: string): Promise<SubtitleRow[]> {
