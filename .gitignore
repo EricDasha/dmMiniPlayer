@@ -81,3 +81,11 @@ playwright-report/
 
 # local packaged artifacts
 dmMiniPlayer-local-build/
+
+# one-off YouTube subtitle probes (2026-12-09)
+scripts/dbg-*.cjs
+scripts/probe-*.cjs
+scripts/repro-*.cjs
+scripts/test-timedtext*.cjs
+scripts/harness-timedtext.ts
+scripts/.harness-timedtext.js
