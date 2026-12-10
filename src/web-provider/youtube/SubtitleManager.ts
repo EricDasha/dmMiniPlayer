@@ -4,7 +4,12 @@ import { dq1, tryCatch } from '@root/utils'
 import { suppressYoutubeMiniplayer } from '@root/utils/youtubeMiniplayer'
 import { ExtractPromise } from '@root/utils/typeUtils'
 import { runInAction } from 'mobx'
-import { captionTrackLabel, getCaptionRows, getCaptionTracks } from './timedText'
+import {
+  captionTrackLabel,
+  getCaptionRows,
+  getCaptionTracks,
+  sleep,
+} from './timedText'
 import { getVideoInfo } from './utils'
 
 const SETTINGS_BUTTON = '[data-tooltip-target-id="ytp-settings-button"]'
@@ -95,20 +100,44 @@ export default class YoutubeSubtitleManager extends SubtitleDomCaptureManager {
   }
 
   override async loadSubtitle(value: string) {
-    const rows = await getCaptionRows(value, this.video)
-    console.log(`[dm] youtube 字幕轨道：${rows.length} 行`)
-    return rows
+    try {
+      const rows = await getCaptionRows(value, this.video)
+      console.log(`[dm] youtube 字幕轨道：${rows.length} 行`)
+      return rows
+    } catch (err) {
+      console.warn('[dm] youtube 字幕轨道读取失败', err)
+      throw err
+    }
+  }
+
+  /** 轨道表晚到（弱网 / 播放器刚初始化）时补一次：拿到了就切回数据源 */
+  private trySwitchToTimedText() {
+    const items = buildSubtitleItems(this.video)
+    if (!items.length) return
+    this.useTimedText = true
+    runInAction(() => {
+      this.subtitleItems = items
+      // 之前从 DOM 菜单里挑的 label 未必还在，清掉让上层重新选
+      if (!items.find((item) => item.label === this.nowSubtitleItemsLabel)) {
+        this.nowSubtitleItemsLabel = ''
+      }
+    })
   }
 
   override async autoloadSubtitle() {
     // 选中字幕后会再点一次菜单项让 YouTube 渲染字幕，同样可能唤醒 miniplayer
     this.suppressMiniplayerIfDetached()
     try {
-      if (this.useTimedText) {
-        const loaded = await this.loadAndMountSubtitle()
-        if (loaded) return
+      if (!this.useTimedText) this.trySwitchToTimedText()
 
-        // 数据源这次没拿到（接口改版/临时失败）：退回 DOM 抓取，
+      if (this.useTimedText) {
+        if (await this.loadAndMountSubtitle()) return
+
+        // 弱网下第一次拿不到很常见：等一拍重试，仍失败才退回 DOM 抓取
+        await sleep(1200)
+        if (await this.loadAndMountSubtitle()) return
+
+        // 数据源彻底没拿到：退回 DOM 抓取，
         // 换 label 会触发一次 autorun 重跑，由那次走 DOM 路径完成挂载
         this.useTimedText = false
         await super.onInit()

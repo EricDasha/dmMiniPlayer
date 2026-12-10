@@ -44,11 +44,11 @@ type TimedTextEvent = {
 }
 
 const TIMEDTEXT_PATH = '/api/timedtext'
-/** 等播放器发出字幕请求的上限 */
-const CAPTURE_TIMEOUT = 4000
+/** 等播放器发出字幕请求的上限（弱网下 4s 常常不够） */
+const CAPTURE_TIMEOUT = 8000
 const CAPTURE_INTERVAL = 200
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export function getYtPlayer(video?: HTMLVideoElement | null): YtPlayer | null {
   return (video?.closest('#movie_player') ??
@@ -67,13 +67,93 @@ function readVideoId(video?: HTMLVideoElement | null) {
   )
 }
 
-/** 播放器当前这支视频的字幕轨道列表（含自动生成轨道，kind === 'asr'） */
+function normalizeTrack(raw: any): YtCaptionTrack | undefined {
+  if (!raw) return undefined
+  const languageCode = raw.languageCode ?? raw.languageName ?? ''
+  const baseUrl = raw.baseUrl ?? ''
+  if (!languageCode && !baseUrl) return undefined
+  return {
+    baseUrl,
+    languageCode,
+    kind: raw.kind,
+    vssId: raw.vssId,
+    isTranslatable: raw.isTranslatable,
+    name:
+      raw.name ??
+      (raw.displayName ? { simpleText: String(raw.displayName) } : undefined),
+    is_servable: raw.is_servable,
+  }
+}
+
+/**
+ * 从已经发生过的 timedtext 请求反推轨道。
+ * 这些地址自带 pot，直接请求就有内容；播放器接口拿不到轨道表时靠它兜底。
+ */
+function tracksFromResources(videoId: string): YtCaptionTrack[] {
+  if (typeof performance?.getEntriesByType !== 'function') return []
+  const out: YtCaptionTrack[] = []
+  const seen = new Set<string>()
+  const list = performance.getEntriesByType(
+    'resource',
+  ) as PerformanceResourceTiming[]
+  for (let i = list.length - 1; i >= 0; i--) {
+    const name = list[i].name
+    if (!name.includes(TIMEDTEXT_PATH)) continue
+    if (videoId && readParam(name, 'v') !== videoId) continue
+    const languageCode = readParam(name, 'lang')
+    if (!languageCode) continue
+    const kind = readParam(name, 'kind')
+    const key = `${languageCode}|${kind ?? ''}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      baseUrl: name,
+      languageCode,
+      kind,
+      name: {
+        simpleText: kind === 'asr' ? `${languageCode} (auto)` : languageCode,
+      },
+    })
+  }
+  return out.reverse()
+}
+
+/**
+ * 播放器当前这支视频的字幕轨道列表（含自动生成轨道，kind === 'asr'）。
+ * 三个来源依次合并：播放器接口（名字最全）→ getOption 轨道表 → 网络请求反推。
+ * 只认接口那一个来源是不够的：SPA 切换、广告、弱网时 getPlayerResponse()
+ * 常常是空壳，取不到轨道就会误判成「没有字幕」。
+ */
 export function getCaptionTracks(
   video?: HTMLVideoElement | null,
 ): YtCaptionTrack[] {
-  const tracks = getYtPlayer(video)?.getPlayerResponse?.()?.captions
-    ?.playerCaptionsTracklistRenderer?.captionTracks
-  return Array.isArray(tracks) ? tracks : []
+  const player = getYtPlayer(video)
+  const sources: any[] = []
+
+  try {
+    const fromResponse = player?.getPlayerResponse?.()?.captions
+      ?.playerCaptionsTracklistRenderer?.captionTracks
+    if (Array.isArray(fromResponse)) sources.push(...fromResponse)
+  } catch {}
+
+  try {
+    const fromOption = player?.getOption?.('captions', 'tracklist')
+    if (Array.isArray(fromOption)) sources.push(...fromOption)
+  } catch {}
+
+  sources.push(...tracksFromResources(readVideoId(video)))
+
+  const seen = new Set<string>()
+  const tracks: YtCaptionTrack[] = []
+  for (const raw of sources) {
+    const track = normalizeTrack(raw)
+    if (!track) continue
+    const key = `${track.languageCode}|${track.kind ?? ''}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    tracks.push(track)
+  }
+  return tracks
 }
 
 export function captionTrackLabel(track: YtCaptionTrack) {
@@ -91,18 +171,36 @@ export async function getCaptionRows(
 ): Promise<SubtitleRow[]> {
   const player = getYtPlayer(video)
   const videoId = readVideoId(video)
+  const tracks = getCaptionTracks(video)
+  const baseLang = readParam(baseUrl, 'lang')
   const track =
-    getCaptionTracks(video).find((t) => t.baseUrl === baseUrl) ??
-    getCaptionTracks(video).find(
-      (t) => t.languageCode === readParam(baseUrl, 'lang'),
-    )
+    tracks.find((t) => t.baseUrl && t.baseUrl === baseUrl) ??
+    tracks.find((t) => baseLang && t.languageCode === baseLang)
 
-  const url =
-    findTimedTextUrl(videoId, track?.languageCode) ??
-    (await triggerTimedTextRequest(track, player, videoId)) ??
-    baseUrl
+  // 依次试：资源计时里带 pot 的地址 → 现让播放器请求一次再捞 → 轨道自带地址
+  const candidates: string[] = []
+  const addCandidate = (url?: string) => {
+    if (url && !candidates.includes(url)) candidates.push(url)
+  }
+  addCandidate(findTimedTextUrl(videoId, track?.languageCode))
+  addCandidate(await triggerTimedTextRequest(track, player, videoId))
+  addCandidate(baseUrl)
 
-  return parseTimedTextEvents(await fetchTimedTextJson(url))
+  let lastError: unknown
+  for (const url of candidates) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const rows = parseTimedTextEvents(await fetchTimedTextJson(url))
+        if (rows.length) return rows
+        lastError = Error('timedtext no rows')
+      } catch (err) {
+        lastError = err
+      }
+      await sleep(400)
+    }
+  }
+
+  throw lastError ?? Error('timedtext unavailable')
 }
 
 function readParam(url: string, key: string) {
