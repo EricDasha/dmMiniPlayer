@@ -192,8 +192,44 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
       activeRowEndTimes.clear()
     }
 
+    /**
+     * 只用 timeupdate 驱动会有两个问题：一是它只有 4Hz 左右，二是页面忙、
+     * 卡顿或播放器刚被搬进 docPIP 时可能长时间不派发，导致时间跨过好几行，
+     * 中间那些句子一行都没显示就跳过去了。有 requestVideoFrameCallback 就
+     * 跟着视频帧走（约 60Hz，且与页面可见性无关），没有则退回 timeupdate。
+     */
+    const rvfcVideo = video as HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number
+      cancelVideoFrameCallback?: (id: number) => void
+    }
+    const hasRvfc = typeof rvfcVideo.requestVideoFrameCallback === 'function'
+    let frameId: number | undefined
+
+    const stopFrameLoop = () => {
+      if (frameId === undefined) return
+      rvfcVideo.cancelVideoFrameCallback?.(frameId)
+      frameId = undefined
+    }
+
+    const startFrameLoop = () => {
+      if (!hasRvfc || frameId !== undefined) return
+      const tick = () => {
+        handleTimeUpdate()
+        frameId = rvfcVideo.requestVideoFrameCallback?.(tick)
+      }
+      frameId = rvfcVideo.requestVideoFrameCallback?.(tick)
+    }
+
     const mainUnListen = addEventListener(video, (video) => {
       video.addEventListener('timeupdate', handleTimeUpdate)
+      if (hasRvfc) {
+        video.addEventListener('play', startFrameLoop)
+        video.addEventListener('playing', startFrameLoop)
+        video.addEventListener('pause', stopFrameLoop)
+        video.addEventListener('ended', stopFrameLoop)
+        video.addEventListener('emptied', stopFrameLoop)
+        if (!video.paused) startFrameLoop()
+      }
 
       // 跳進度條就重置所有字幕
       video.addEventListener('seeked', () => {
@@ -205,6 +241,7 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
 
     this.videoUnListen = () => {
       mainUnListen()
+      stopFrameLoop()
       clearActiveRows()
     }
   }
