@@ -95,7 +95,9 @@ export default class YoutubeSubtitleManager extends SubtitleDomCaptureManager {
   }
 
   override async loadSubtitle(value: string) {
-    return getCaptionRows(value, this.video)
+    const rows = await getCaptionRows(value, this.video)
+    console.log(`[dm] youtube 字幕轨道：${rows.length} 行`)
+    return rows
   }
 
   override async autoloadSubtitle() {

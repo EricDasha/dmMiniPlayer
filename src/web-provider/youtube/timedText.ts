@@ -38,6 +38,8 @@ type YtPlayer = HTMLElement & {
 type TimedTextEvent = {
   tStartMs?: number
   dDurationMs?: number
+  /** ASR 的自增事件：本条的 segs 是接着上一条继续往下写的 */
+  aAppend?: number
   segs?: { utf8?: string }[]
 }
 
@@ -188,9 +190,19 @@ async function fetchTimedTextJson(url: string) {
 export function parseTimedTextEvents(json: {
   events?: TimedTextEvent[]
 }): SubtitleRow[] {
-  const rows: SubtitleRow[] = []
+  // 事件理论上按时间递增，但 ASR 的 aAppend 片段偶尔会乱序，先排稳再合并
+  const events = [...(json?.events ?? [])]
+    .map((event, index) => ({ event, index }))
+    .sort(
+      (a, b) =>
+        (a.event.tStartMs ?? 0) - (b.event.tStartMs ?? 0) || a.index - b.index,
+    )
+    .map((d) => d.event)
 
-  for (const event of json?.events ?? []) {
+  type Draft = { startTime: number; endTime: number; text: string }
+  const drafts: Draft[] = []
+
+  for (const event of events) {
     const text = (event.segs ?? [])
       .map((seg) => seg.utf8 ?? '')
       .join('')
@@ -200,20 +212,56 @@ export function parseTimedTextEvents(json: {
 
     const startTime = (event.tStartMs ?? 0) / 1000
     const duration = (event.dDurationMs ?? 0) / 1000
+    const endTime = duration > 0 ? startTime + duration : startTime + 2
+    const last = drafts[drafts.length - 1]
+
+    // ASR 的自增片段：并进上一句，否则每句会被切成好几个半句
+    if (event.aAppend && last) {
+      last.text = `${last.text} ${text}`.trim()
+      last.endTime = Math.max(last.endTime, endTime)
+      continue
+    }
+
+    // 同一时间点上的多条碎片合成一行：否则前一条会被后一条挤成零长度，
+    // 而零长度的行在扫描时会被直接跳过 —— 表现的正是「这一句没显示」
+    if (last && Math.abs(last.startTime - startTime) < 0.001) {
+      last.text = `${last.text} ${text}`.trim()
+      last.endTime = Math.max(last.endTime, endTime)
+      continue
+    }
+
+    drafts.push({ startTime, endTime, text })
+  }
+
+  const rows: SubtitleRow[] = []
+
+  for (let i = 0; i < drafts.length; i++) {
+    const draft = drafts[i]
+    const next = drafts[i + 1]
+    let endTime = draft.endTime
+
+    // 长句会盖住下一句：收口到下一条起点，但至少留 0.3 秒，
+    // 否则紧挨着的两行会被收成零长度，后面那条永远轮不到显示
+    if (next && next.startTime < endTime) {
+      endTime = Math.max(next.startTime, draft.startTime + 0.3)
+    }
+
+    const text = draft.text.replace(/\s+/g, ' ').trim()
+    if (!text) continue
+
+    const prev = rows[rows.length - 1]
+    if (prev && prev.text === text) {
+      prev.endTime = Math.max(prev.endTime, endTime)
+      continue
+    }
+
     rows.push({
       id: rows.length + '',
-      startTime,
-      endTime: duration > 0 ? startTime + duration : startTime + 2,
+      startTime: draft.startTime,
+      endTime,
       text,
       htmlText: text,
     })
-  }
-
-  // 长句会把上一条盖住：收口到下一条起点，保证同屏只显示一行
-  for (let i = 0; i < rows.length - 1; i++) {
-    if (rows[i].endTime > rows[i + 1].startTime) {
-      rows[i].endTime = rows[i + 1].startTime
-    }
   }
 
   return rows

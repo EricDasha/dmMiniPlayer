@@ -154,33 +154,70 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
 
     const activeRowEndTimes = new Map<SubtitleRow, number>()
 
+    /**
+     * 当前时间点该显示哪一行：二分找最后一个 startTime <= time 的行，
+     * 再从它往回看几行，取仍然覆盖 time 的那一行。
+     *
+     * 这里不再用「行号游标」逐行推进——游标是单向的，一旦某次 tick 晚到或
+     * 重复触发，被越过的行就永远补不回来，屏幕上表现为整句消失。
+     * 每次按当前时间重新算，重复调用是幂等的，也不怕重叠行。
+     */
+    const findRowAt = (time: number) => {
+      const rows = this.rows
+      let lo = 0
+      let hi = rows.length - 1
+      let idx = -1
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1
+        if (rows[mid].startTime <= time) {
+          idx = mid
+          lo = mid + 1
+        } else {
+          hi = mid - 1
+        }
+      }
+      for (let i = idx; i >= 0 && i > idx - 8; i--) {
+        const row = rows[i]
+        if (row.startTime <= time && row.endTime > time) {
+          return row
+        }
+      }
+      return undefined
+    }
+
+    let lastTickTime: number | undefined
+
     const handleTimeUpdate = () => {
       const cTime = video.currentTime
 
-      // 檢查已激活的行是否需要離開
-      for (const [row, _endTime] of activeRowEndTimes) {
-        if (row.endTime <= cTime) {
-          this.emit('row-leave', row)
-          this.activeRows.delete(row)
-          activeRowEndTimes.delete(row)
+      // 自查：两次 tick 之间整行被跨过，说明采样晚了（日志里能直接看到漏了几行）
+      if (lastTickTime !== undefined && cTime - lastTickTime > 0.4) {
+        let skipped = 0
+        for (const row of this.rows) {
+          if (row.startTime >= lastTickTime && row.endTime <= cTime) skipped++
+        }
+        if (skipped > 0) {
+          console.log(
+            `[dm] 字幕跳句 ${skipped} 行 @ ${lastTickTime.toFixed(2)} → ${cTime.toFixed(2)}`,
+          )
         }
       }
+      lastTickTime = cTime
 
-      // 掃描新的行進入
-      while (this.rowIndex < this.rows.length) {
-        const row = this.rows[this.rowIndex]
-        if (row.endTime <= cTime) {
-          this.rowIndex++
-          continue
-        }
-        if (row.startTime > cTime) {
-          break
-        }
-        this.rowIndex++
-        // 觸發enter
-        this.emit('row-enter', row)
-        this.activeRows.add(row)
-        activeRowEndTimes.set(row, row.endTime)
+      const current = findRowAt(cTime)
+
+      // 只留下当前这一行，其余收掉
+      for (const [row] of activeRowEndTimes) {
+        if (row === current) continue
+        this.emit('row-leave', row)
+        this.activeRows.delete(row)
+        activeRowEndTimes.delete(row)
+      }
+
+      if (current && !activeRowEndTimes.has(current)) {
+        this.emit('row-enter', current)
+        this.activeRows.add(current)
+        activeRowEndTimes.set(current, current.endTime)
       }
     }
 
@@ -235,6 +272,7 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
       video.addEventListener('seeked', () => {
         clearActiveRows()
         this.rowIndex = 0
+        lastTickTime = undefined // 拖进度条不算跳句
         handleTimeUpdate()
       })
     })
