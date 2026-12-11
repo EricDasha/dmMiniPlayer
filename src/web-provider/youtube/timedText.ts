@@ -309,6 +309,17 @@ export function parseTimedTextEvents(json: {
     )
     .map((d) => d.event)
 
+  /**
+   * 合并同一句的后续片段。ASR 有两种写法：只给新增的词，或者每次都重发整句。
+   * 后者如果直接拼，屏幕上就会出现两遍同一句话（长句还会折成两行）。
+   */
+  const mergeAppended = (prev: string, next: string) => {
+    if (!prev) return next
+    if (prev === next || prev.endsWith(next)) return prev
+    if (next.startsWith(prev)) return next
+    return `${prev} ${next}`
+  }
+
   type Draft = { startTime: number; endTime: number; text: string }
   const drafts: Draft[] = []
 
@@ -327,7 +338,7 @@ export function parseTimedTextEvents(json: {
 
     // ASR 的自增片段：并进上一句，否则每句会被切成好几个半句
     if (event.aAppend && last) {
-      last.text = `${last.text} ${text}`.trim()
+      last.text = mergeAppended(last.text, text)
       last.endTime = Math.max(last.endTime, endTime)
       continue
     }
@@ -335,7 +346,7 @@ export function parseTimedTextEvents(json: {
     // 同一时间点上的多条碎片合成一行：否则前一条会被后一条挤成零长度，
     // 而零长度的行在扫描时会被直接跳过 —— 表现的正是「这一句没显示」
     if (last && Math.abs(last.startTime - startTime) < 0.001) {
-      last.text = `${last.text} ${text}`.trim()
+      last.text = mergeAppended(last.text, text)
       last.endTime = Math.max(last.endTime, endTime)
       continue
     }

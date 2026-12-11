@@ -87,22 +87,31 @@ const SubtitleText: FC<Props> = (props) => {
         return (row) => <p>{row.text}</p>
       case TranslateMode.single:
         return (row) => <p>{row.translatedText ?? ''}</p>
-      case TranslateMode.double:
-        return (row) => (
-          <>
-            <p>{row.translatedText}</p>
-            <p
-              style={{
-                fontSize:
-                  configStore.subtitle_originTextFontSizeScaleInDoubleMode *
-                    fontSize +
-                  'px',
-              }}
-            >
-              {row.text}
-            </p>
-          </>
-        )
+      case TranslateMode.double: {
+        return (row) => {
+          const origin = (row.text ?? '').trim()
+          const translated = (row.translatedText ?? '').trim()
+          // 原文和译文一样（源字幕就是目标语言、或翻译服务原样返回）时不重复显示
+          if (!translated || translated === origin) {
+            return <p>{origin}</p>
+          }
+          return (
+            <>
+              <p>{translated}</p>
+              <p
+                style={{
+                  fontSize:
+                    configStore.subtitle_originTextFontSizeScaleInDoubleMode *
+                      fontSize +
+                      'px',
+                }}
+              >
+                {origin}
+              </p>
+            </>
+          )
+        }
+      }
     }
   }, [
     subtitleManager.translateMode,

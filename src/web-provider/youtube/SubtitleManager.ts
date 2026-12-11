@@ -68,6 +68,9 @@ export default class YoutubeSubtitleManager extends SubtitleDomCaptureManager {
    */
   private useTimedText = false
 
+  /** 是否已经为了拿到 pot 地址而走过一次「先开 YouTube 字幕再切回数据源」 */
+  private potRetryUsed = false
+
   /**
    * 只有 docPIP 把 <video> 搬出播放器时才压制 YouTube miniplayer。
    * 普通 watch 页的 miniplayer 是用户自己的功能，不能因为抓字幕顺手卸掉。
@@ -117,11 +120,34 @@ export default class YoutubeSubtitleManager extends SubtitleDomCaptureManager {
     this.useTimedText = true
     runInAction(() => {
       this.subtitleItems = items
-      // 之前从 DOM 菜单里挑的 label 未必还在，清掉让上层重新选
+      // 之前从 DOM 菜单里挑的 label 未必还在，挑一个能用的顶上
       if (!items.find((item) => item.label === this.nowSubtitleItemsLabel)) {
-        this.nowSubtitleItemsLabel = ''
+        this.nowSubtitleItemsLabel = items[0].label
       }
     })
+  }
+
+  /**
+   * 数据源拿不到时先走一遍 DOM 链：点开 YouTube 自己的字幕，它才会发出
+   * 带 pot 的 timedtext 请求；等它发完再切回数据源。只补一次，避免来回切。
+   */
+  private async wakeCaptionsThenRetry() {
+    if (this.potRetryUsed) return
+    this.potRetryUsed = true
+    await sleep(1500)
+    const items = buildSubtitleItems(this.video)
+    if (!items.length) return
+    const target =
+      items.find((item) => item.label === this.nowSubtitleItemsLabel) ?? items[0]
+    runInAction(() => {
+      this.useTimedText = true
+      this.subtitleItems = items
+      this.nowSubtitleItemsLabel = target.label
+    })
+    if (!(await this.loadAndMountSubtitle())) {
+      // 还是不行就老实待在 DOM 模式
+      this.useTimedText = false
+    }
   }
 
   override async autoloadSubtitle() {
@@ -146,6 +172,8 @@ export default class YoutubeSubtitleManager extends SubtitleDomCaptureManager {
         runInAction(() => {
           this.nowSubtitleItemsLabel = first.label
         })
+        // DOM 链已经让 YouTube 去请求字幕了，等它发完再试一次数据源
+        void this.wakeCaptionsThenRetry()
         return
       }
       await super.autoloadSubtitle()

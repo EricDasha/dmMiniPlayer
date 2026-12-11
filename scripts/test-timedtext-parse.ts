@@ -26,6 +26,27 @@ const mk = (events: any[]) => parseTimedTextEvents({ events } as any)
   assert.equal(rows[0].text, 'I was thinking about it')
 }
 
+// 2b) aAppend 重发整句（而不是只发新增词）时不能出现两遍
+{
+  const rows = mk([
+    { tStartMs: 0, dDurationMs: 1000, aAppend: 1, segs: [{ utf8: '收来的旧手机里面经常有没拔的卡' }] },
+    { tStartMs: 600, dDurationMs: 1000, aAppend: 1, segs: [{ utf8: '收来的旧手机里面经常有没拔的卡' }] },
+  ])
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].text, '收来的旧手机里面经常有没拔的卡')
+}
+
+// 2c) aAppend 逐词增长时取最后完整的一句
+{
+  const rows = mk([
+    { tStartMs: 0, dDurationMs: 1000, aAppend: 1, segs: [{ utf8: '收来的' }] },
+    { tStartMs: 500, dDurationMs: 1000, aAppend: 1, segs: [{ utf8: '收来的旧手机' }] },
+    { tStartMs: 900, dDurationMs: 1000, aAppend: 1, segs: [{ utf8: '收来的旧手机里面' }] },
+  ])
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].text, '收来的旧手机里面')
+}
+
 // 3) 乱序事件先排序
 {
   const rows = mk([
