@@ -9,6 +9,7 @@ import { autorun, makeObservable, observable, runInAction } from 'mobx'
 import { ERROR_MSG } from '@root/shared/errorMsg'
 import toast from 'react-hot-toast'
 import { getNowLang, t } from '@root/utils/i18n'
+import { diag } from '@root/utils/diag'
 import { bingTranslate, googleTranslate } from '@root/utils/translate'
 import { PlayerComponent } from '../types'
 import assParser from './subtitleParser/ass'
@@ -200,6 +201,14 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
           console.log(
             `[dm] 字幕跳句 ${skipped} 行 @ ${lastTickTime.toFixed(2)} → ${cTime.toFixed(2)}`,
           )
+          diag('subtitle:skip', {
+            skipped,
+            from: +lastTickTime.toFixed(2),
+            to: +cTime.toFixed(2),
+          })
+        }
+        if (cTime - lastTickTime > 1) {
+          diag('subtitle:tick-gap', { gap: +(cTime - lastTickTime).toFixed(2) })
         }
       }
       lastTickTime = cTime
@@ -215,6 +224,14 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
       }
 
       if (current && !activeRowEndTimes.has(current)) {
+        const drift = cTime - current.startTime
+        if (drift > 0.8) {
+          diag('subtitle:late', {
+            drift: +drift.toFixed(2),
+            start: +current.startTime.toFixed(2),
+            t: +cTime.toFixed(2),
+          })
+        }
         this.emit('row-enter', current)
         this.activeRows.add(current)
         activeRowEndTimes.set(current, current.endTime)
@@ -257,8 +274,26 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
       frameId = rvfcVideo.requestVideoFrameCallback?.(tick)
     }
 
+    /**
+     * 兜底节拍：rVFC 只在真正出帧时回调，缓冲、掉帧、解码卡住时会停，
+     * 那几秒字幕就不跟着走。100ms 定时器补这种空档（播放中才跑，很便宜）。
+     */
+    let pollId: ReturnType<typeof setInterval> | undefined
+    const startPoll = () => {
+      if (pollId) return
+      pollId = setInterval(() => {
+        if (!video.paused) handleTimeUpdate()
+      }, 100)
+    }
+    const stopPoll = () => {
+      if (!pollId) return
+      clearInterval(pollId)
+      pollId = undefined
+    }
+
     const mainUnListen = addEventListener(video, (video) => {
       video.addEventListener('timeupdate', handleTimeUpdate)
+      startPoll()
       if (hasRvfc) {
         video.addEventListener('play', startFrameLoop)
         video.addEventListener('playing', startFrameLoop)
@@ -280,6 +315,7 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
     this.videoUnListen = () => {
       mainUnListen()
       stopFrameLoop()
+      stopPoll()
       clearActiveRows()
     }
   }

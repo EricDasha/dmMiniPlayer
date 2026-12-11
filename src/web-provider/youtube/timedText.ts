@@ -177,13 +177,17 @@ export async function getCaptionRows(
     tracks.find((t) => t.baseUrl && t.baseUrl === baseUrl) ??
     tracks.find((t) => baseLang && t.languageCode === baseLang)
 
-  // 依次试：资源计时里带 pot 的地址 → 现让播放器请求一次再捞 → 轨道自带地址
+  // 先让播放器自己去请求一次，资源计时里才会出现新的候选地址
+  await triggerTimedTextRequest(track, player, videoId)
+
+  // 候选按新到旧排：带 pot 的在前，探测用的空请求和轨道自带地址垫底
   const candidates: string[] = []
   const addCandidate = (url?: string) => {
     if (url && !candidates.includes(url)) candidates.push(url)
   }
-  addCandidate(findTimedTextUrl(videoId, track?.languageCode))
-  addCandidate(await triggerTimedTextRequest(track, player, videoId))
+  for (const url of findTimedTextUrls(videoId, track?.languageCode)) {
+    addCandidate(url)
+  }
   addCandidate(baseUrl)
 
   let lastError: unknown
@@ -211,9 +215,15 @@ function readParam(url: string, key: string) {
   }
 }
 
-/** 播放器自己请求过字幕时，资源计时里留着带 pot 可直接复用的地址 */
-function findTimedTextUrl(videoId: string, lang?: string) {
-  if (typeof performance?.getEntriesByType !== 'function') return undefined
+/**
+ * 播放器自己请求过字幕时，资源计时里留着可直接复用的地址。
+ * 同一个视频会留下好几条（有带 pot 的，也有探测用的空请求），
+ * 所以全部收下来按新到旧排，逐条试——只取最后一条常常正好取到空的那条。
+ */
+function findTimedTextUrls(videoId: string, lang?: string) {
+  if (typeof performance?.getEntriesByType !== 'function') return []
+  const urls: string[] = []
+  const seen = new Set<string>()
   const list = performance.getEntriesByType(
     'resource',
   ) as PerformanceResourceTiming[]
@@ -222,9 +232,11 @@ function findTimedTextUrl(videoId: string, lang?: string) {
     if (!name.includes(TIMEDTEXT_PATH)) continue
     if (videoId && readParam(name, 'v') !== videoId) continue
     if (lang && readParam(name, 'lang') !== lang) continue
-    return name
+    if (seen.has(name)) continue
+    seen.add(name)
+    urls.push(name)
   }
-  return undefined
+  return urls
 }
 
 /**
@@ -256,7 +268,7 @@ async function triggerTimedTextRequest(
     waited += CAPTURE_INTERVAL
   ) {
     await sleep(CAPTURE_INTERVAL)
-    url = findTimedTextUrl(videoId, track.languageCode)
+    url = findTimedTextUrls(videoId, track.languageCode)[0]
   }
 
   try {
@@ -338,10 +350,16 @@ export function parseTimedTextEvents(json: {
     const next = drafts[i + 1]
     let endTime = draft.endTime
 
-    // 长句会盖住下一句：收口到下一条起点，但至少留 0.3 秒，
-    // 否则紧挨着的两行会被收成零长度，后面那条永远轮不到显示
-    if (next && next.startTime < endTime) {
-      endTime = Math.max(next.startTime, draft.startTime + 0.3)
+    if (next) {
+      if (next.startTime < endTime) {
+        // 长句会盖住下一句：收口到下一条起点，但至少留 0.3 秒，
+        // 否则紧挨着的两行会被收成零长度，后面那条永远轮不到显示
+        endTime = Math.max(next.startTime, draft.startTime + 0.3)
+      } else if (next.startTime - endTime <= 1.5) {
+        // 中间的小空档补满：YouTube 自己也是「上一句留在屏上直到被替换」，
+        // 不补的话两句之间会闪一下空白，看起来像字幕断断续续
+        endTime = next.startTime
+      }
     }
 
     const text = draft.text.replace(/\s+/g, ' ').trim()
