@@ -47,8 +47,14 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
 
   /**停止监听所有video事件 */
   private videoUnListen = () => {}
+
+  /** 存活的实例数：每多一个就多一套定时器和监听，仅用于诊断排查 */
+  static liveCount = 0
+  private unloaded = false
+
   constructor() {
     super()
+    SubtitleManager.liveCount++
     // makover(this, { video: false, activeRows: false })
     makeObservable(this, {
       subtitleItems: observable,
@@ -92,6 +98,10 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
     return this.subtitleItems.length > 0
   }
   unload() {
+    if (!this.unloaded) {
+      this.unloaded = true
+      SubtitleManager.liveCount--
+    }
     this.reset()
     this.onUnload()
     this.onUnloadFn.forEach((fn) => fn())
@@ -152,6 +162,11 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
 
     // 先清理旧监听，防重复绑定
     this.videoUnListen()
+    diag('subtitle:subscribe', {
+      live: SubtitleManager.liveCount,
+      rows: this.rows.length,
+      connected: video.isConnected,
+    })
 
     const activeRowEndTimes = new Map<SubtitleRow, number>()
 

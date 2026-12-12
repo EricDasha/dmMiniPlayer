@@ -26,6 +26,9 @@ export default class YoutubeProvider extends HtmlDanmakuProvider {
     super.onInit()
     this.isLive = isLive()
 
+    // 基类 init() 刚塞了一个默认实例，这里换成 YouTube 专用实现，
+    // 旧的必须先卸，否则每次开播放器都多留一份监听和定时器
+    this.subtitleManager?.unload()
     this.subtitleManager = new YoutubeSubtitleManager()
     this.sideSwitcher = new SideSwitcher()
     if (!this.isLive) {

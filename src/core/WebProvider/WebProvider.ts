@@ -105,6 +105,9 @@ export default abstract class WebProvider
       return new CanvasDanmakuEngine()
     })()
 
+    // 换新实例前先卸掉旧的：每开一次播放器 init() 都会走到这里，
+    // 旧的不过期就会带着自己的定时器和 video 监听一直跑下去
+    this.subtitleManager?.unload()
     this.subtitleManager = new SubtitleManager()
 
     this.onInit()
@@ -121,6 +124,7 @@ export default abstract class WebProvider
   }
   unload() {
     console.log('WebProvider unload')
+    this.subtitleManager?.unload()
     this.onUnload()
     this.onUnloadFn.forEach((fn) => fn())
     this.onUnloadFn.length = 0
