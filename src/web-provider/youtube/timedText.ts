@@ -177,34 +177,42 @@ export async function getCaptionRows(
     tracks.find((t) => t.baseUrl && t.baseUrl === baseUrl) ??
     tracks.find((t) => baseLang && t.languageCode === baseLang)
 
-  // 先让播放器自己去请求一次，资源计时里才会出现新的候选地址
-  await triggerTimedTextRequest(track, player, videoId)
-
   // 候选按新到旧排：带 pot 的在前，探测用的空请求和轨道自带地址垫底
   const candidates: string[] = []
   const addCandidate = (url?: string) => {
     if (url && !candidates.includes(url)) candidates.push(url)
   }
-  for (const url of findTimedTextUrls(videoId, track?.languageCode)) {
-    addCandidate(url)
-  }
-  addCandidate(baseUrl)
-
-  let lastError: unknown
-  for (const url of candidates) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const rows = parseTimedTextEvents(await fetchTimedTextJson(url))
-        if (rows.length) return rows
-        lastError = Error('timedtext no rows')
-      } catch (err) {
-        lastError = err
-      }
-      await sleep(400)
+  const collect = () => {
+    for (const url of findTimedTextUrls(videoId, track?.languageCode)) {
+      addCandidate(url)
     }
+    addCandidate(baseUrl)
   }
 
-  throw lastError ?? Error('timedtext unavailable')
+  const tryAll = async (attempts: number) => {
+    for (const url of candidates) {
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        try {
+          const rows = parseTimedTextEvents(await fetchTimedTextJson(url))
+          if (rows.length) return rows
+        } catch {}
+      }
+    }
+    return undefined
+  }
+
+  // 先用现成的地址快速试——多半一次就中，不必等播放器重新请求（最多 8 秒）
+  collect()
+  const fast = await tryAll(1)
+  if (fast) return fast
+
+  // 现成地址都没内容：现让播放器请求一次，资源计时里才会出现带 pot 的新地址
+  await triggerTimedTextRequest(track, player, videoId)
+  collect()
+  const slow = await tryAll(2)
+  if (slow) return slow
+
+  throw Error('timedtext unavailable')
 }
 
 function readParam(url: string, key: string) {

@@ -352,10 +352,12 @@ class SubtitleManager extends Events2<SubtitleManagerEvents> {
     if (!subtitleItemsLabel) return false
     this.resetSubtitleState()
     this.activeSubtitleLabel = subtitleItemsLabel
-    // let subtitleData = this.subtitleCache.get(
-    //   `${subtitleItemsLabel}-${translateMode}`,
-    // )
-    let subtitleData = null as { rows: SubtitleRow[] } | null
+    // 命中缓存就秒挂：播放器每次被搬进搬出、换集都会重新 init，
+    // 不缓存的话每次都要重新拉一遍字幕，头一两句就总是慢半拍
+    let subtitleData =
+      (this.subtitleCache.get(`${subtitleItemsLabel}-${translateMode}`) as
+        | { rows: SubtitleRow[] }
+        | undefined) ?? null
     const subtitleItemsValue = this.subtitleItems.find(
       (item) => item.label === subtitleItemsLabel,
     )?.value
